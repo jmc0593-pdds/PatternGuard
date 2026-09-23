@@ -1,5 +1,3 @@
-Facultad de Ingeniería de Sistemas Maestría en Informática y Ciencias de la Computación Posgrado en Inteligencia Artificial IA Para Aplicaciones del Mundo Real
-
 # Proyecto Capstone
 
 Jorge Mario Cardona Oliva - 25009590
@@ -22,25 +20,15 @@ Objetivo general Desarrollar una aplicación Android capaz de estimar, en tiempo
 
 Objetivos específicos
 
-1. Diseñar e implementar un feature extractor que transforme señales crudas (touch, acelerómetro,
+1. Diseñar e implementar un feature extractor que transforme señales crudas (touch, acelerómetro, giroscopio, timing de escritura, duración de sesión, velocidad de scroll) en vectores de características por ventanas de tiempo.
 
-giroscopio, timing de escritura, duración de sesión, velocidad de scroll) en vectores de características por ventanas de tiempo.
+2. Implementar desde cero, en Kotlin puro, el algoritmo Isolation Forest (construcción de árboles de aislamiento, cálculo de path length y normalización a un score de anomalía).
 
-2. Implementar desde cero, en Kotlin puro, el algoritmo Isolation Forest (construcción de árboles de
+3. Construir un flujo de enrollment/calibración que permita generar el baseline de comportamiento del usuario principal durante un periodo inicial de uso normal.
 
-aislamiento, cálculo de path length y normalización a un score de anomalía).
+4. Implementar un mecanismo de reentrenamiento periódico (ventana deslizante de datos recientes mediante WorkManager) que simule el aprendizaje continuo sin requerir un algoritmo incremental real.
 
-3. Construir un flujo de enrollment/calibración que permita generar el baseline de comportamiento del
-
-usuario principal durante un periodo inicial de uso normal.
-
-4. Implementar un mecanismo de reentrenamiento periódico (ventana deslizante de datos recientes
-
-mediante WorkManager) que simule el aprendizaje continuo sin requerir un algoritmo incremental real.
-
-5. Validar el pipeline completo primero en modo MVP interno (solo señales dentro de la propia app) antes
-
-de expandir a la captura system-wide mediante AccessibilityService y UsageStatsManager.
+5. Validar el pipeline completo primero en modo MVP interno (solo señales dentro de la propia app) antes de expandir a la captura system-wide mediante AccessibilityService y UsageStatsManager.
 
 ## Metodología / Enfoque Técnico
 
