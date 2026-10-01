@@ -1,0 +1,1 @@
+Evaluar con un solo intruso no alcanza (usar HMOG con EER/FAR/FRR); UCI HAR no sirve para autenticación.
