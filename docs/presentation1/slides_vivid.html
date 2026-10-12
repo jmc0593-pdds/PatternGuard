@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reconocimiento Continuo del Usuario Principal en Android</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #0f4c81;
+      --accent: #00c6a7;
+      --accent-2: #7b2ff7;
+      --bg: #0b1120;
+      --panel: rgba(255, 255, 255, 0.07);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --radius: 22px;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Ambient background */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(0, 198, 167, 0.18), transparent 35%),
+        radial-gradient(circle at 85% 80%, rgba(123, 47, 247, 0.16), transparent 35%),
+        linear-gradient(135deg, #0b1120 0%, #0f172a 100%);
+    }
+
+    .grid {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      opacity: 0.08;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.15) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.15) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at center, black 0%, transparent 80%);
+    }
+
+    #deck {
+      width: min(1200px, 92vw);
+      aspect-ratio: 16 / 9;
+      max-height: 90vh;
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius);
+      background: linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
+      box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,0.1);
+      backdrop-filter: blur(14px);
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: clamp(32px, 4vw, 64px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(40px) scale(0.98);
+      transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .slide.active {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(0) scale(1);
+      z-index: 2;
+    }
+
+    .slide.prev {
+      transform: translateX(-40px) scale(0.98);
+      opacity: 0;
+      z-index: 1;
+    }
+
+    /* Typography */
+    h1 {
+      font-size: clamp(2.4rem, 4.2vw, 4rem);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+      background: linear-gradient(90deg, #fff 30%, #7ee9f7 70%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    h2 {
+      font-size: clamp(1.6rem, 3vw, 2.6rem);
+      font-weight: 700;
+      margin-bottom: 1rem;
+      color: var(--accent);
+      letter-spacing: -0.02em;
+    }
+
+    h3 {
+      font-size: clamp(1.1rem, 1.6vw, 1.5rem);
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    p, li {
+      font-size: clamp(1rem, 1.5vw, 1.35rem);
+      line-height: 1.55;
+      color: var(--text);
+    }
+
+    .subtitle {
+      font-size: clamp(1.1rem, 2vw, 1.6rem);
+      font-weight: 300;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+
+    .meta {
+      margin-top: 1.5rem;
+      font-size: clamp(0.95rem, 1.3vw, 1.15rem);
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(0, 198, 167, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(0, 198, 167, 0.25);
+      margin-bottom: 1rem;
+    }
+
+    /* Layout helpers */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(24px, 3vw, 48px);
+      align-items: center;
+    }
+
+    .center {
+      text-align: center;
+      align-items: center;
+    }
+
+    .big-number {
+      font-size: clamp(3.5rem, 8vw, 8rem);
+      font-weight: 800;
+      line-height: 1;
+      background: linear-gradient(180deg, #00c6a7, #2d8bf7);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Cards */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: clamp(16px, 2vw, 28px);
+      margin-top: 1rem;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: clamp(18px, 2vw, 28px);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.2);
+      transition: transform 0.25s ease, border-color 0.25s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(0, 198, 167, 0.45);
+    }
+
+    .card .icon {
+      width: 42px;
+      height: 42px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+
+    .card .icon svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .card h3 {
+      margin-bottom: 0.4rem;
+    }
+
+    .card p, .card li {
+      font-size: clamp(0.9rem, 1.2vw, 1.1rem);
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .card ul {
+      list-style: none;
+    }
+
+    .card li::before {
+      content: "\2022";
+      color: var(--accent);
+      margin-right: 8px;
+    }
+
+    /* Table */
+    .data-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin-top: 1rem;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    .data-table th,
+    .data-table td {
+      padding: 14px 18px;
+      text-align: left;
+      font-size: clamp(0.92rem, 1.2vw, 1.1rem);
+    }
+
+    .data-table th {
+      background: rgba(0, 198, 167, 0.18);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .data-table tr:nth-child(even) {
+      background: rgba(255,255,255,0.04);
+    }
+
+    .data-table td {
+      border-top: 1px solid rgba(255,255,255,0.07);
+      color: #e2e8f0;
+    }
+
+    .highlight-box {
+      margin-top: 1.5rem;
+      padding: 1rem 1.4rem;
+      border-radius: 14px;
+      background: linear-gradient(90deg, rgba(0, 198, 167, 0.15), rgba(123, 47, 247, 0.12));
+      border-left: 4px solid var(--accent);
+    }
+
+    /* Diagram image */
+    .diagram-wrap {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 100%;
+    }
+
+    .diagram {
+      width: 100%;
+      max-height: 60vh;
+      object-fit: contain;
+      border-radius: 16px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 12px;
+      cursor: zoom-in;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .diagram:hover {
+      transform: scale(1.01);
+      box-shadow: 0 20px 50px rgba(0, 198, 167, 0.12);
+    }
+
+    .diagram-link {
+      margin-top: 14px;
+      font-size: 0.95rem;
+      color: var(--accent);
+      text-decoration: none;
+      border-bottom: 1px dashed var(--accent);
+      padding-bottom: 2px;
+      opacity: 0.9;
+      transition: opacity 0.2s ease;
+    }
+
+    .diagram-link:hover {
+      opacity: 1;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.88);
+      backdrop-filter: blur(10px);
+      padding: 40px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .lightbox.open {
+      display: flex;
+      opacity: 1;
+    }
+
+    .lightbox img {
+      max-width: 100%;
+      max-height: 85vh;
+      border-radius: 16px;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+      transform: scale(0.96);
+      transition: transform 0.3s ease;
+    }
+
+    .lightbox.open img {
+      transform: scale(1);
+    }
+
+    .lightbox-close,
+    .lightbox-open-new {
+      position: absolute;
+      top: 20px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: background 0.2s ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lightbox-close:hover,
+    .lightbox-open-new:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .lightbox-close {
+      right: 20px;
+    }
+
+    .lightbox-open-new {
+      right: 110px;
+    }
+
+    /* Metrics */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: clamp(16px, 2vw, 28px);
+      margin-top: 1.2rem;
+    }
+
+    .metric {
+      padding: clamp(18px, 2vw, 26px);
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .metric strong {
+      display: block;
+      font-size: clamp(1.1rem, 1.6vw, 1.4rem);
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+    }
+
+    .metric span {
+      color: var(--muted);
+      font-size: clamp(0.9rem, 1.2vw, 1.1rem);
+    }
+
+    /* Navigation */
+    .nav {
+      position: absolute;
+      bottom: 22px;
+      right: 28px;
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+    }
+
+    .nav button {
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 50%;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      background: rgba(255,255,255,0.1);
+      color: var(--text);
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    .nav button:hover:not(:disabled) {
+      background: rgba(0, 198, 167, 0.25);
+      transform: scale(1.08);
+    }
+
+    .nav button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .nav button svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .counter {
+      position: absolute;
+      bottom: 28px;
+      left: 32px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      z-index: 10;
+    }
+
+    .progress {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.4s ease;
+      z-index: 10;
+    }
+
+    /* Decorative shapes */
+    .ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.08);
+      pointer-events: none;
+    }
+
+    .ring.one {
+      width: 260px;
+      height: 260px;
+      top: -60px;
+      right: -60px;
+    }
+
+    .ring.two {
+      width: 180px;
+      height: 180px;
+      bottom: 60px;
+      left: -50px;
+    }
+
+    /* Utility */
+    .lead {
+      font-size: clamp(1.2rem, 1.9vw, 1.55rem);
+      color: #e2e8f0;
+      margin-bottom: 1rem;
+    }
+
+    ul.plain {
+      list-style: none;
+    }
+
+    ul.plain li {
+      position: relative;
+      padding-left: 1.4rem;
+      margin-bottom: 0.7rem;
+    }
+
+    ul.plain li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.55em;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    @media (max-width: 760px) {
+      .two-col, .cards, .metrics {
+        grid-template-columns: 1fr;
+      }
+      #deck {
+        aspect-ratio: auto;
+        min-height: 92vh;
+        max-height: none;
+      }
+      .slide {
+        justify-content: flex-start;
+        padding-top: 28px;
+        padding-bottom: 90px;
+      }
+      .diagram {
+        max-height: 45vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient"></div>
+  <div class="grid"></div>
+
+  <main id="deck" role="region" aria-label="Presentación">
+    <!-- Slide 1: Title -->
+    <section class="slide active center" data-index="0">
+      <div class="ring one"></div>
+      <div class="ring two"></div>
+      <span class="badge">Proyecto Capstone</span>
+      <h1>Reconocimiento Continuo del Usuario Principal en Android</h1>
+      <p class="subtitle">mediante Sensores y Machine Learning</p>
+      <p class="meta">Jorge Mario Cardona Oliva — 25009590</p>
+    </section>
+
+    <!-- Slide 2: El problema -->
+    <section class="slide" data-index="1">
+      <div class="two-col">
+        <div>
+          <span class="badge">Contexto</span>
+          <h2>El problema</h2>
+          <p class="lead">Los smartphones protegen el <strong>acceso inicial</strong> (PIN, huella, rostro), pero una vez desbloqueados...</p>
+          <ul class="plain">
+            <li>Cualquier persona puede usar el dispositivo libremente.</li>
+            <li>Si se presta el teléfono o se pierde/roba desbloqueado, <strong>no hay mecanismo</strong> que detecte que el usuario actual no es el dueño.</li>
+          </ul>
+          <div class="highlight-box">
+            <strong>Ventana de exposición real sin cobertura de seguridad.</strong>
+          </div>
+        </div>
+        <div class="center">
+          <div class="big-number">1</div>
+          <p style="color: var(--muted); margin-top: 0.5rem;">solo factor de autenticaci&oacute;n al inicio</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 3: La solución -->
+    <section class="slide" data-index="2">
+      <span class="badge">Propuesta</span>
+      <h2>La soluci&oacute;n</h2>
+      <p class="lead"><strong>Autenticaci&oacute;n continua e impl&iacute;cita</strong></p>
+      <p style="margin-bottom: 1.2rem;">Un sistema en segundo plano analiza patrones de comportamiento y estima la <strong>probabilidad</strong> de que el usuario actual sea el propietario, <strong>sin fricci&oacute;n</strong> para el leg&iacute;timo.</p>
+      <div class="cards">
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></div>
+          <h3>Touch</h3>
+          <p>C&oacute;mo toca, desliza y presiona la pantalla.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+          <h3>Movimiento</h3>
+          <p>C&oacute;mo sostiene y mueve el tel&eacute;fono.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg></div>
+          <h3>Typing</h3>
+          <p>Din&aacute;mica de escritura real.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg></div>
+          <h3>Apps</h3>
+          <p>Cu&aacute;nto tiempo usa cada app.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 4: Señales capturadas -->
+    <section class="slide" data-index="3">
+      <span class="badge">Fuentes</span>
+      <h2>Se&ntilde;ales capturadas</h2>
+      <table class="data-table">
+        <thead>
+          <tr><th>Fuente</th><th>Se&ntilde;al</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ForegroundService (SensorManager)</td><td>Aceler&oacute;metro y giroscopio en continuo</td></tr>
+          <tr><td>AccessibilityService</td><td>Touch / scroll en todo el sistema</td></tr>
+          <tr><td>IME personalizado</td><td>Typing dynamics reales</td></tr>
+          <tr><td>UsageStatsManager</td><td>Duraci&oacute;n de sesiones y apps usadas</td></tr>
+        </tbody>
+      </table>
+      <div class="highlight-box" style="margin-top: 1.5rem;">
+        Todo procesado <strong>100% on-device</strong> — nada sale del tel&eacute;fono.
+      </div>
+    </section>
+
+    <!-- Slide 5: Feature Extractor -->
+    <section class="slide" data-index="4">
+      <div class="two-col">
+        <div>
+          <span class="badge">Pipeline</span>
+          <h2>Feature Extractor</h2>
+          <p class="lead">Convierte se&ntilde;ales crudas en <strong>vectores de caracter&iacute;sticas por ventanas de tiempo</strong> (p. ej. 15 s).</p>
+          <ul class="plain">
+            <li>Media / std de aceleraci&oacute;n</li>
+            <li>Velocidad de swipe</li>
+            <li>Dwell time (tiempo de presi&oacute;n en pantalla)</li>
+            <li>Timing de escritura</li>
+          </ul>
+        </div>
+        <div class="center">
+          <div class="card" style="text-align: left;">
+            <div class="icon"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></div>
+            <h3>Room DB</h3>
+            <p>Los vectores se almacenan en <strong>Room DB</strong>, que sirve de buffer para el <em>enrollment</em> y los reentrenamientos.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 6: Isolation Forest -->
+    <section class="slide" data-index="5">
+      <span class="badge">Modelo</span>
+      <h2>Isolation Forest</h2>
+      <p class="lead">Algoritmo de <strong>detecci&oacute;n de anomal&iacute;as de una sola clase</strong> (one-class).</p>
+      <div class="cards">
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
+          <h3>Ideal para este caso</h3>
+          <p>No existen datos etiquetados de "intrusos" por adelantado.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
+          <h3>Kotlin puro</h3>
+          <p>Implementado desde cero: &aacute;rboles de aislamiento, <em>path length</em> y score de anomal&iacute;a.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
+          <h3>Enrollment</h3>
+          <p>Calibra el <em>baseline</em> del owner durante un periodo inicial de uso normal.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg></div>
+          <h3>WorkManager</h3>
+          <p>Reentrenamiento peri&oacute;dico con ventana deslizante de datos recientes.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 7: Arquitectura -->
+    <section class="slide" data-index="6">
+      <span class="badge">Sistema</span>
+      <h2>Arquitectura del sistema</h2>
+      <div class="diagram-wrap" style="margin-top: -0.5rem;">
+        <img
+          src="pattern_guard_diagram.png"
+          alt="Diagrama de arquitectura PatternGuard"
+          class="diagram"
+          id="diagram-thumb"
+        />
+        <a href="#" class="diagram-link" id="open-lightbox">Ver imagen completa</a>
+      </div>
+    </section>
+
+    <!-- Slide 8: Datos y validación -->
+    <section class="slide" data-index="7">
+      <span class="badge">Validaci&oacute;n</span>
+      <h2>Datos y validaci&oacute;n</h2>
+      <p class="lead"><strong>No existe dataset p&uacute;blico</strong> de "owner vs. intruso" gen&eacute;rico — el problema es intr&iacute;nsecamente personal.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>Datos propios</h3>
+          <p>El <em>enrollment</em> genera el dataset real del owner: touch, sensores, typing y sesiones.</p>
+        </div>
+        <div class="card">
+          <h3>HMOG</h3>
+          <p>Dataset p&uacute;blico con m&uacute;ltiples sujetos para prototipar el Isolation Forest en Python antes de portarlo a Kotlin.</p>
+        </div>
+      </div>
+      <div class="highlight-box" style="margin-top: 1.5rem;">
+        <strong>Split:</strong> enrollment inicial &rarr; train (&aacute;rboles) &rarr; validation (umbral) &rarr; test con "intruso" simulado.
+      </div>
+    </section>
+
+    <!-- Slide 9: Métricas de éxito -->
+    <section class="slide" data-index="8">
+      <span class="badge">Objetivos</span>
+      <h2>M&eacute;tricas de &eacute;xito</h2>
+      <div class="metrics">
+        <div class="metric">
+          <strong>Falsos positivos &lt; 5%</strong>
+          <span>No bloquear ni alertar al owner leg&iacute;timo en uso normal.</span>
+        </div>
+        <div class="metric">
+          <strong>Recall</strong>
+          <span>Detectar un intruso simulado dentro de los primeros 1–2 minutos.</span>
+        </div>
+        <div class="metric">
+          <strong>Rendimiento</strong>
+          <span>Consumo de bater&iacute;a/CPU aceptable para uso diario.</span>
+        </div>
+        <div class="metric">
+          <strong>Usabilidad</strong>
+          <span>Tiempo de calibraci&oacute;n razonable y sin fricci&oacute;n excesiva.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 10: Gracias -->
+    <section class="slide center" data-index="9">
+      <div class="ring one"></div>
+      <div class="ring two"></div>
+      <h1 style="font-size: clamp(3rem, 6vw, 6rem);">&iexcl;Gracias!</h1>
+      <p class="subtitle" style="font-size: clamp(1.3rem, 2.2vw, 2rem);">Preguntas</p>
+      <p class="meta">Jorge Mario Cardona Oliva — 25009590</p>
+    </section>
+
+    <div class="counter" id="counter">1 / 10</div>
+    <div class="progress" id="progress"></div>
+    <div class="nav">
+      <button id="prev" aria-label="Anterior"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>
+      <button id="next" aria-label="Siguiente"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>
+    </div>
+    <!-- Lightbox for architecture diagram -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Vista ampliada del diagrama">
+      <a href="pattern_guard_diagram.png" target="_blank" class="lightbox-open-new" id="open-new-tab">Abrir en pesta&ntilde;a nueva</a>
+      <button class="lightbox-close" id="close-lightbox" aria-label="Cerrar">Cerrar</button>
+      <img src="pattern_guard_diagram.png" alt="Diagrama de arquitectura PatternGuard" />
+    </div>
+  </main>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const prevBtn = document.getElementById('prev');
+    const nextBtn = document.getElementById('next');
+    const counter = document.getElementById('counter');
+    const progress = document.getElementById('progress');
+    let current = 0;
+
+    function show(index) {
+      if (index < 0) index = 0;
+      if (index >= slides.length) index = slides.length - 1;
+      current = index;
+
+      slides.forEach((slide, i) => {
+        slide.classList.remove('active', 'prev');
+        if (i === current) slide.classList.add('active');
+        else if (i < current) slide.classList.add('prev');
+      });
+
+      counter.textContent = `${current + 1} / ${slides.length}`;
+      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+    }
+
+    prevBtn.addEventListener('click', () => show(current - 1));
+    nextBtn.addEventListener('click', () => show(current + 1));
+
+    const lightbox = document.getElementById('lightbox');
+    const openLink = document.getElementById('open-lightbox');
+    const closeBtn = document.getElementById('close-lightbox');
+    const openNewTab = document.getElementById('open-new-tab');
+    const diagramThumb = document.getElementById('diagram-thumb');
+
+    function openLightbox(e) {
+      if (e) e.preventDefault();
+      lightbox.classList.add('open');
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('open');
+    }
+
+    openLink.addEventListener('click', openLightbox);
+    diagramThumb.addEventListener('click', openLightbox);
+    closeBtn.addEventListener('click', closeLightbox);
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) closeLightbox();
+    });
+    openNewTab.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (lightbox.classList.contains('open')) {
+        if (e.key === 'Escape') closeLightbox();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') show(current + 1);
+      if (e.key === 'ArrowLeft') show(current - 1);
+      if (e.key === 'Home') show(0);
+      if (e.key === 'End') show(slides.length - 1);
+    });
+
+    show(0);
+  </script>
+</body>
+</html>

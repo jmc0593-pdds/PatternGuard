@@ -58,7 +58,7 @@ Un sistema en segundo plano que analiza patrones de comportamiento:
 |---|---|
 | ForegroundService (SensorManager) | Acelerómetro y giroscopio en continuo |
 | AccessibilityService | Touch / scroll en todo el sistema |
-| IME personalizado (futuro) | Typing dynamics reales |
+| IME personalizado | Typing dynamics reales |
 | UsageStatsManager | Duración de sesiones y apps usadas |
 
 Todo procesado **100% on-device** — nada sale del teléfono.
@@ -105,23 +105,12 @@ Algoritmo de **detección de anomalías de una sola clase** (one-class):
 
 ---
 
-## Experimentos preliminares
-
-- Comparar **tamaños de ventana temporal** y su efecto en la calidad de las features
-- Validar el Isolation Forest en **Python** sobre el mismo conjunto de features antes del port a Kotlin
-- Probar distintos tamaños de **ventana deslizante** para el reentrenamiento y su impacto en la estabilidad del baseline
-- Medir **consumo de batería y CPU** del ForegroundService y AccessibilityService en uso continuo
-
----
-
 ## Métricas de éxito
 
 - **Falsos positivos** < 5%: no bloquear/alertar al owner legítimo en uso normal
 - **Recall**: detectar a un intruso simulado dentro de los primeros **1–2 minutos** de uso
 - **Rendimiento**: consumo de batería/CPU aceptable para uso diario
 - **Usabilidad**: tiempo de calibración razonable, sin fricción excesiva
-
-Métricas de evaluación: **EER, FAR, FRR** sobre el dataset HMOG.
 
 ---
 
