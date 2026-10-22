@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.1.0",
+  "status": "candidate",
+  "description": "Feature vector specification for the PatternGuard on-device feature extractor. Candidate design pending reference-case and HMOG validation.",
+  "window": {
+    "duration_ms": 15000,
+    "step_ms": 15000,
+    "overlap_ms": 0,
+    "alignment": "elapsed_realtime",
+    "comparable_across_durations": false,
+    "notes": "Each window duration is a separate training/evaluation configuration; vectors from different durations must not be mixed."
+  },
+  "vector_length": 29,
+  "computation": {
+    "precision": "double",
+    "std_dev": "population",
+    "gesture_weighting": "equal_per_gesture",
+    "sensor_weighting": "equal_per_valid_sample",
+    "magnitude": "per_sample_euclidean_then_max_or_std",
+    "velocity": "euclidean_displacement_over_duration",
+    "pressure_size_aggregation": "mean_within_gesture_then_mean_across_gestures",
+    "counts_normalized_by_duration": false,
+    "tolerance": "abs(actual - expected) <= 1e-9 + 1e-7 * abs(expected)"
+  },
+  "features": [
+    { "index": 0,  "name": "tap_count",            "type": "int",   "unit": "count",       "source": "touch",  "description": "Number of tap gestures detected in the window" },
+    { "index": 1,  "name": "swipe_count",          "type": "int",   "unit": "count",       "source": "touch",  "description": "Number of swipe gestures detected in the window" },
+    { "index": 2,  "name": "scroll_count",         "type": "int",   "unit": "count",       "source": "touch",  "description": "Number of scroll gestures detected in the window" },
+    { "index": 3,  "name": "tap_mean_duration",    "type": "float", "unit": "ms",          "source": "touch",  "description": "Mean duration of tap gestures" },
+    { "index": 4,  "name": "tap_std_duration",     "type": "float", "unit": "ms",          "source": "touch",  "description": "Population standard deviation of tap gesture durations" },
+    { "index": 5,  "name": "swipe_mean_velocity",  "type": "float", "unit": "px/ms",       "source": "touch",  "description": "Mean displacement velocity of swipe gestures" },
+    { "index": 6,  "name": "swipe_std_velocity",   "type": "float", "unit": "px/ms",       "source": "touch",  "description": "Population standard deviation of swipe gesture velocities" },
+    { "index": 7,  "name": "swipe_max_velocity",   "type": "float", "unit": "px/ms",       "source": "touch",  "description": "Maximum swipe gesture velocity" },
+    { "index": 8,  "name": "swipe_mean_distance",  "type": "float", "unit": "px",          "source": "touch",  "description": "Mean Euclidean displacement of swipe gestures" },
+    { "index": 9,  "name": "swipe_mean_pressure",  "type": "float", "unit": "normalized",  "source": "touch",  "description": "Mean of per-gesture mean pressures during swipes" },
+    { "index": 10, "name": "swipe_mean_size",      "type": "float", "unit": "normalized",  "source": "touch",  "description": "Mean of per-gesture mean touch sizes during swipes" },
+    { "index": 11, "name": "scroll_mean_velocity", "type": "float", "unit": "px/ms",       "source": "touch",  "description": "Mean displacement velocity of scroll gestures" },
+    { "index": 12, "name": "acc_mean_x",           "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Mean X-axis accelerometer value" },
+    { "index": 13, "name": "acc_std_x",            "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Population standard deviation of X-axis accelerometer values" },
+    { "index": 14, "name": "acc_mean_y",           "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Mean Y-axis accelerometer value" },
+    { "index": 15, "name": "acc_std_y",            "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Population standard deviation of Y-axis accelerometer values" },
+    { "index": 16, "name": "acc_mean_z",           "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Mean Z-axis accelerometer value" },
+    { "index": 17, "name": "acc_std_z",            "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Population standard deviation of Z-axis accelerometer values" },
+    { "index": 18, "name": "acc_max_magnitude",    "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Maximum per-sample accelerometer magnitude" },
+    { "index": 19, "name": "acc_std_magnitude",    "type": "float", "unit": "m/s^2",       "source": "accel",  "description": "Population standard deviation of per-sample accelerometer magnitude" },
+    { "index": 20, "name": "gyro_mean_x",          "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Mean X-axis gyroscope value" },
+    { "index": 21, "name": "gyro_std_x",           "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Population standard deviation of X-axis gyroscope values" },
+    { "index": 22, "name": "gyro_mean_y",          "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Mean Y-axis gyroscope value" },
+    { "index": 23, "name": "gyro_std_y",           "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Population standard deviation of Y-axis gyroscope values" },
+    { "index": 24, "name": "gyro_mean_z",          "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Mean Z-axis gyroscope value" },
+    { "index": 25, "name": "gyro_std_z",           "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Population standard deviation of Z-axis gyroscope values" },
+    { "index": 26, "name": "gyro_max_magnitude",   "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Maximum per-sample gyroscope magnitude" },
+    { "index": 27, "name": "gyro_std_magnitude",   "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Population standard deviation of per-sample gyroscope magnitude" },
+    { "index": 28, "name": "gesture_density",      "type": "float", "unit": "gestures/s",  "source": "hybrid", "description": "Total gestures divided by window duration in seconds" }
+  ],
+  "quality_policy": {
+    "reject_non_finite_samples": true,
+    "reject_invalid_timestamps": true,
+    "reject_canceled_incomplete_unclassified_gestures": true,
+    "reject_nonpositive_duration": true,
+    "optional_attribute_filtering": "per_attribute",
+    "diagnostics": "rejection_counts_outside_vector"
+  },
+  "missing_value_policy": {
+    "empty_window": "skip_vector",
+    "missing_count_features": 0,
+    "missing_mean_std_max_features": 0.0,
+    "absence_vs_zero": "source availability metadata is required to distinguish missing data from a measured zero"
+  }
+}

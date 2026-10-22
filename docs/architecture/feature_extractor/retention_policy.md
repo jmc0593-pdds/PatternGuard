@@ -36,7 +36,7 @@ Triggered after the baseline model is trained.
 
 ## Cleanup mechanics
 
-The cleanup runs at the end of every `FeatureExtractorWorker` execution.
+The cleanup runs at the end of every extraction-loop iteration (see [`pipeline.md`](pipeline.md)).
 
 ```kotlin
 if (enrollmentActive) {

@@ -11,26 +11,36 @@ Modern smartphones authenticate the user only at unlock time. PatternGuard adds 
 | Area | Decision |
 |---|---|
 | **Signals** | Touch events + accelerometer + gyroscope |
-| **Windowing** | Hybrid: fixed 15-second windows that contain aggregated per-gesture descriptors |
-| **Runtime** | `CoroutineWorker` scheduled over a Room raw-event buffer |
+| **Windowing** | Hybrid: fixed 15-second windows (candidate) that contain aggregated per-gesture descriptors |
+| **Runtime** | Coroutine-based extraction loop inside the ForegroundService; WorkManager only for periodic retraining |
 | **Validation** | Python prototype on the public HMOG dataset |
 | **Retention** | Full raw-event retention during enrollment; short ring buffer after enrollment |
 
 ## Documents
 
+### Integration (this folder)
+
 | File | Content |
 |---|---|
 | [`data_model.md`](data_model.md) | Room entities: `RawTouchEvent`, `RawSensorEvent`, `GestureEvent`, `FeatureVector` |
-| [`windowing.md`](windowing.md) | Windowing strategy, gesture assignment, and boundary handling |
-| [`feature_schema.md`](feature_schema.md) | Exact feature names, units, and vector layout |
 | [`pipeline.md`](pipeline.md) | End-to-end data flow from capture to model scoring |
 | [`retention_policy.md`](retention_policy.md) | Raw-event and feature-vector lifecycle |
 | [`python_prototype.md`](python_prototype.md) | HMOG-based validation plan |
-| [`feature_vector_spec.json`](feature_vector_spec.json) | Machine-readable schema for code generation and tests |
+
+### Window statistics (canonical definition)
+
+The statistical contract lives in [`../window_statistics`](../window_statistics/README.md):
+
+| File | Content |
+|---|---|
+| [`window_statistics/README.md`](../window_statistics/README.md) | Shared formulas, conventions, quality rules, and reference cases |
+| [`window_statistics/windowing.md`](../window_statistics/windowing.md) | Windowing strategy, gesture assignment, and boundary handling |
+| [`window_statistics/feature_schema.md`](../window_statistics/feature_schema.md) | Exact feature names, units, and vector layout |
+| [`window_statistics/feature_vector_spec.json`](../window_statistics/feature_vector_spec.json) | Machine-readable schema for code generation and tests |
 
 ## Quick reference
 
 - **Default window size**: 15 seconds (10 s and 30 s will be compared in Python).
-- **Default vector length**: 27 dimensions.
+- **Default vector length**: 29 dimensions (candidate schema, not frozen).
 - **Primary output**: one `FeatureVector` row per completed window.
 - **Long-lived data**: `FeatureVector` rows only; raw events are temporary by design.

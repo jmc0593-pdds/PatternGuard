@@ -1,0 +1,95 @@
+# Feature Schema
+
+This document defines the exact feature vector produced by the feature extractor. The vector has a **fixed length of 29 dimensions** and a **fixed order**. Any change to the schema must update this document, `feature_vector_spec.json`, and the Isolation Forest consumer.
+
+## Design principles
+
+1. **Fixed length per window**: the Isolation Forest requires all training and inference samples to have the same dimensionality.
+2. **Statistical, not raw**: dimensions are counts, means, standard deviations, and maxima rather than individual sensor samples.
+3. **Explicit units**: counts stay integers; only `gesture_density` is normalized by window duration. Vectors from different window durations are not interchangeable — each duration is trained and evaluated separately.
+4. **Small dimensionality**: the MVP targets < 30 dimensions to keep on-device training fast and battery-friendly.
+5. **Candidate design**: this schema is not frozen. It must pass the reference cases in `README.md` and the HMOG window-size comparison before becoming a contract for Kotlin.
+
+For shared computation rules (population standard deviation, per-sample magnitudes, gesture weighting, tolerance), see [README.md](README.md).
+
+## Feature table
+
+### Touch / gesture-derived features (12 dimensions)
+
+Computed over completed gestures assigned to the window; every gesture has equal weight.
+
+| # | Name | Type | Unit | Source | Description |
+|---|---|---|---|---|---|
+| 0 | `tap_count` | int | count | `GestureEvent` | Number of tap gestures in the window |
+| 1 | `swipe_count` | int | count | `GestureEvent` | Number of swipe gestures in the window |
+| 2 | `scroll_count` | int | count | `GestureEvent` | Number of scroll gestures in the window |
+| 3 | `tap_mean_duration` | float | ms | `GestureEvent` | Mean duration of tap gestures |
+| 4 | `tap_std_duration` | float | ms | `GestureEvent` | Population std. dev. of tap gesture durations |
+| 5 | `swipe_mean_velocity` | float | px/ms | `GestureEvent` | Mean displacement velocity of swipe gestures |
+| 6 | `swipe_std_velocity` | float | px/ms | `GestureEvent` | Population std. dev. of swipe velocities |
+| 7 | `swipe_max_velocity` | float | px/ms | `GestureEvent` | Maximum swipe velocity |
+| 8 | `swipe_mean_distance` | float | px | `GestureEvent` | Mean Euclidean displacement of swipe gestures |
+| 9 | `swipe_mean_pressure` | float | normalized | `GestureEvent` | Mean of per-gesture mean pressures during swipes |
+| 10 | `swipe_mean_size` | float | normalized | `GestureEvent` | Mean of per-gesture mean touch sizes during swipes |
+| 11 | `scroll_mean_velocity` | float | px/ms | `GestureEvent` | Mean displacement velocity of scroll gestures |
+
+### Motion sensor features (16 dimensions)
+
+All values are computed over the valid accelerometer or gyroscope samples that fall inside the window. Magnitudes are computed per sample as `sqrt(x²+y²+z²)` before taking max/std.
+
+| # | Name | Type | Unit | Source | Description |
+|---|---|---|---|---|---|
+| 12 | `acc_mean_x` | float | m/s² | `RawSensorEvent` type=ACCEL | Mean X-axis acceleration |
+| 13 | `acc_std_x` | float | m/s² | `RawSensorEvent` type=ACCEL | Population std. dev. X-axis acceleration |
+| 14 | `acc_mean_y` | float | m/s² | `RawSensorEvent` type=ACCEL | Mean Y-axis acceleration |
+| 15 | `acc_std_y` | float | m/s² | `RawSensorEvent` type=ACCEL | Population std. dev. Y-axis acceleration |
+| 16 | `acc_mean_z` | float | m/s² | `RawSensorEvent` type=ACCEL | Mean Z-axis acceleration |
+| 17 | `acc_std_z` | float | m/s² | `RawSensorEvent` type=ACCEL | Population std. dev. Z-axis acceleration |
+| 18 | `acc_max_magnitude` | float | m/s² | `RawSensorEvent` type=ACCEL | Max per-sample `sqrt(x²+y²+z²)` |
+| 19 | `acc_std_magnitude` | float | m/s² | `RawSensorEvent` type=ACCEL | Population std. dev. of per-sample magnitude |
+| 20 | `gyro_mean_x` | float | rad/s | `RawSensorEvent` type=GYRO | Mean X-axis angular velocity |
+| 21 | `gyro_std_x` | float | rad/s | `RawSensorEvent` type=GYRO | Population std. dev. X-axis angular velocity |
+| 22 | `gyro_mean_y` | float | rad/s | `RawSensorEvent` type=GYRO | Mean Y-axis angular velocity |
+| 23 | `gyro_std_y` | float | rad/s | `RawSensorEvent` type=GYRO | Population std. dev. Y-axis angular velocity |
+| 24 | `gyro_mean_z` | float | rad/s | `RawSensorEvent` type=GYRO | Mean Z-axis angular velocity |
+| 25 | `gyro_std_z` | float | rad/s | `RawSensorEvent` type=GYRO | Population std. dev. Z-axis angular velocity |
+| 26 | `gyro_max_magnitude` | float | rad/s | `RawSensorEvent` type=GYRO | Max per-sample `sqrt(x²+y²+z²)` |
+| 27 | `gyro_std_magnitude` | float | rad/s | `RawSensorEvent` type=GYRO | Population std. dev. of per-sample magnitude |
+
+### Hybrid / global features (1 dimension)
+
+| # | Name | Type | Unit | Source | Description |
+|---|---|---|---|---|---|
+| 28 | `gesture_density` | float | gestures/s | `GestureEvent` | Total gestures divided by window duration in seconds |
+
+## Total
+
+- Touch/gesture: 12
+- Motion: 16
+- Hybrid/global: 1
+- **Total vector length: 29**
+
+The `feature_vector_spec.json` file reflects this 29-dimensional layout.
+
+## Handling missing data
+
+| Scenario | Rule |
+|---|---|
+| No valid gestures of a given type | `count = 0`; related `mean`/`std`/`max` features are `0.0` |
+| Only one observation for std. dev. | Std. dev. is `0.0` |
+| No valid motion samples in the window | All motion features are `0.0` |
+| Gesture lacks valid pressure/size measurements | That gesture is omitted from the affected attribute's mean only; count/duration/velocity still apply |
+| Window with no usable observations at all | Skip emitting a `FeatureVector` |
+
+Zeros caused by missing data are indistinguishable from measured zeros inside the vector; availability metadata (per source) is required to tell them apart. See [README.md](README.md) — "Quality and diagnostics".
+
+## Future extensions
+
+The following features are intentionally excluded from the MVP but reserved for future versions:
+
+- Zero-crossing rate per motion axis
+- `mean_motion_during_swipe` — average accelerometer magnitude while a swipe is active
+- Typing dynamics features (dwell time, flight time) when a custom IME is added
+- App-usage/session features from `UsageStatsManager`
+
+Adding any of these requires incrementing the schema version and retraining the Isolation Forest.
