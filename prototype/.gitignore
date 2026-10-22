@@ -1,0 +1,12 @@
+# HMOG dataset is research-only (DAT-04) and must never be committed
+data/hmog/*
+!data/hmog/.gitkeep
+
+# Generated artifacts
+output/*
+!output/.gitkeep
+
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/

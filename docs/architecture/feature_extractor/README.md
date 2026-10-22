@@ -25,7 +25,7 @@ Modern smartphones authenticate the user only at unlock time. PatternGuard adds 
 | [`data_model.md`](data_model.md) | Room entities: `RawTouchEvent`, `RawSensorEvent`, `GestureEvent`, `FeatureVector` |
 | [`pipeline.md`](pipeline.md) | End-to-end data flow from capture to model scoring |
 | [`retention_policy.md`](retention_policy.md) | Raw-event and feature-vector lifecycle |
-| [`python_prototype.md`](python_prototype.md) | HMOG-based validation plan |
+| [`python_prototype.md`](../../../prototype/python_prototype.md) | HMOG-based validation plan |
 
 ### Window statistics (canonical definition)
 

@@ -1,8 +1,8 @@
 # Python Validation Prototype
 
-This document describes the Python prototype used to validate the feature extractor design before it is implemented in Kotlin. The prototype uses the public **HMOG (Hand Movement, Orientation and Grasp)** dataset, registered in `docs/artifact2/dataset_inventory.md` as **DAT-04**.
+This document describes the Python prototype used to validate the feature extractor design before it is implemented in Kotlin. The prototype uses the public **HMOG (Hand Movement, Orientation and Grasp)** dataset, registered in `../docs/artifacts/artifact2/dataset_inventory.md` as **DAT-04**.
 
-The canonical statistical contract — formulas, quality rules, and reference cases — lives in [`../window_statistics`](../window_statistics/README.md). The prototype must implement exactly those rules and pass the reference cases before any authentication evaluation.
+The canonical statistical contract — formulas, quality rules, and reference cases — lives in [`../docs/architecture/window_statistics`](../docs/architecture/window_statistics/README.md). The prototype must implement exactly those rules and pass the reference cases before any authentication evaluation.
 
 ## Goals
 
@@ -59,7 +59,7 @@ prototype/
 
 ### 0. Pass the reference cases first
 
-Before running HMOG, `aggregator.py` and `features.py` must reproduce the expected values in [`window_statistics/README.md`](../window_statistics/README.md) — "Reference cases". A prototype that computes e.g. a sample standard deviation or pools pressure across gestures produces incomparable vectors and invalidates all downstream metrics.
+Before running HMOG, `aggregator.py` and `features.py` must reproduce the expected values in [`window_statistics/README.md`](../docs/architecture/window_statistics/README.md) — "Reference cases". A prototype that computes e.g. a sample standard deviation or pools pressure across gestures produces incomparable vectors and invalidates all downstream metrics.
 
 ### 1. Load data
 
@@ -103,7 +103,7 @@ aggregator.build_vectors(touch_df, accel_df, gyro_df, gesture_df,
                           step_ms=15_000)
 ```
 
-Returns a matrix `X` of shape `(n_windows, 29)` and a label `y` per window, computed exactly per [`feature_schema.md`](../window_statistics/feature_schema.md): population standard deviation, equal weight per gesture, per-sample magnitudes, integer counts, and `gesture_density` as the only duration-normalized value.
+Returns a matrix `X` of shape `(n_windows, 29)` and a label `y` per window, computed exactly per [`feature_schema.md`](../docs/architecture/window_statistics/feature_schema.md): population standard deviation, equal weight per gesture, per-sample magnitudes, integer counts, and `gesture_density` as the only duration-normalized value.
 
 ### 4. Evaluate with Isolation Forest
 
@@ -157,7 +157,7 @@ window_ms,feature_set,mean_auc,std_auc,fpr_5pct,vector_length,vectors_per_minute
 
 ### `frozen_schema.json`
 
-A copy of [`feature_vector_spec.json`](../window_statistics/feature_vector_spec.json) with the final chosen window size and `status: "frozen"`. It becomes the contract for the Kotlin implementation.
+A copy of [`feature_vector_spec.json`](../docs/architecture/window_statistics/feature_vector_spec.json) with the final chosen window size and `status: "frozen"`. It becomes the contract for the Kotlin implementation.
 
 ## Decision criteria
 
@@ -189,7 +189,7 @@ If two configurations are close, prefer the simpler one (fewer dimensions, longe
 
 Once `frozen_schema.json` is approved:
 
-1. Update [`feature_schema.md`](../window_statistics/feature_schema.md) if any changes were made.
-2. Update [`feature_vector_spec.json`](../window_statistics/feature_vector_spec.json).
+1. Update [`feature_schema.md`](../docs/architecture/window_statistics/feature_schema.md) if any changes were made.
+2. Update [`feature_vector_spec.json`](../docs/architecture/window_statistics/feature_vector_spec.json).
 3. Port the validated `gesture_detector.py` and `aggregator.py` logic to Kotlin.
 4. Remove the HMOG dataset from the development machine (per DAT-04 retention rules).
