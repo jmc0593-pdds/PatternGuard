@@ -56,9 +56,9 @@ def evaluate_subject(owner_vectors: np.ndarray,
     y_score = np.concatenate([owner_scores, intruder_scores])
     auc = float(roc_auc_score(y_true, y_score))
 
-    # Working point: threshold that flags 5 % of intruders (i.e. the 5th
-    # percentile of the intruder score distribution -> detection rate 5 %).
-    threshold = np.quantile(intruder_scores, 0.05)
+    # Working point: threshold that flags 5 % of intruders (95th percentile
+    # of the intruder score distribution -> intruder detection rate 5 %).
+    threshold = np.quantile(intruder_scores, 0.95)
     fpr_5pct = float(np.mean(owner_scores >= threshold))
 
     return SubjectResult(

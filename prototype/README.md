@@ -18,10 +18,13 @@ pip install -r requirements.txt
 
 ## Data
 
-Download the HMOG dataset into `data/hmog/` with the layout
-`<subject>/<session>/{tap,acc,gyro}*.txt`. The dataset is research-only
-(DAT-04): it is git-ignored, must never be committed or bundled, and must
-be deleted after the validation phase.
+Place the official `hmog_dataset.zip` in `data/hmog/` (the loader reads the
+nested per-subject zips directly — no extraction needed). Per-subject
+`*.zip` files also work. See [`data_description.md`](data_description.md)
+for the full column reference.
+
+The dataset is research-only (DAT-04): it is git-ignored, must never be
+committed or bundled, and must be deleted after the validation phase.
 
 ## Steps
 
@@ -36,6 +39,8 @@ be deleted after the validation phase.
 
    ```bash
    python -m src.run --data-dir data/hmog --out-dir output
+   # quick check on a few subjects:
+   python -m src.run --subjects 100669 151985 --window-sizes 15000 --feature-sets full
    ```
 
    Compares window sizes {10 s, 15 s, 30 s} × feature sets {full,

@@ -1,43 +1,34 @@
-"""Load HMOG dataset files into the internal schema.
+"""Load the HMOG dataset (zip-of-zips distribution) into the internal schema.
 
-HMOG (Hand Movement, Orientation and Grasp) is a public research dataset
-(DAT-04). Each file/session maps to a distinct ``session_id`` analogue;
-timestamps are normalized to a monotonic millisecond clock per session and
-are never compared across files.
+The official download is a single ``hmog_dataset.zip`` containing one
+``<SubjectID>.zip`` per subject plus ``data_description.pdf``. Each subject
+zip holds ``<SubjectID>/<SubjectID>_session_<1-24>/`` directories with
+per-file CSVs. Files are read directly from the archives — nothing needs
+to be extracted.
 
-Column mapping (HMOG -> internal):
+See ``prototype/data_description.md`` for the full column reference.
 
-Touch files (``tap_fv*.txt``) carry one row per touch event with an action
-code, screen coordinates, and optional pressure/size. We map them to the
-``RawTouchEvent`` schema::
+Mapping highlights:
 
-    timestamp  <- event timestamp converted to ms, rebased per session
-    action     <- 0 = DOWN, 2 = MOVE, 1 = UP, 3 = CANCEL (Android masked codes)
-    x, y       <- screen coordinates in px
-    pressure   <- reported pressure, NaN when unsupported
-    size       <- reported touch size, NaN when unsupported
-    pointer_id <- pointer index, 0 when single-touch
+- ``TouchEvent.csv`` -> RawTouchEvent: ``EventTime`` is boot-relative
+  **milliseconds**; ``ActionID`` 0/5->DOWN, 1/6->UP, 2->MOVE;
+  ``PointerID`` -> ``pointer_id``.
+- ``Accelerometer.csv`` / ``Gyroscope.csv`` -> RawSensorEvent:
+  ``EventTime`` is boot-relative **nanoseconds**, converted to ms.
+- ``Activity.csv`` -> session metadata (``TaskID``, ``Gesture_scenario``).
 
-Sensor files (``acc*.txt`` / ``gyro*.txt``) carry ``timestamp, x, y, z``.
-Units are kept as provided by HMOG (m/s^2 for accel, rad/s for gyro); no
-time weighting or interpolation is applied, per the canonical contract.
-
-Assumptions documented for later review:
-
-- HMOG timestamps are milliseconds since an arbitrary per-file epoch; we
-  rebase them so each session starts at t=0 ms.
-- Files are matched by subject/session/task through their directory layout
-  or filename; adjust ``iter_sessions`` if your HMOG dump differs.
+All timestamps are rebased so each session starts at t=0 ms and are never
+compared across sessions.
 """
 
 from __future__ import annotations
 
-import math
+import io
 import re
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 # Android MotionEvent masked action codes used across the codebase.
@@ -46,24 +37,17 @@ ACTION_UP = 1
 ACTION_MOVE = 2
 ACTION_CANCEL = 3
 
-# HMOG action codes observed in tap/scroll/swipe files.
-_HMOG_ACTION_MAP = {
-    "ACTION_DOWN": ACTION_DOWN,
-    "ACTION_UP": ACTION_UP,
-    "ACTION_MOVE": ACTION_MOVE,
-    "ACTION_CANCEL": ACTION_CANCEL,
-    "down": ACTION_DOWN,
-    "up": ACTION_UP,
-    "move": ACTION_MOVE,
-    "cancel": ACTION_CANCEL,
-    0: ACTION_DOWN,
-    1: ACTION_UP,
-    2: ACTION_MOVE,
-    3: ACTION_CANCEL,
-}
+# HMOG ActionID: "0 or 5: DOWN, 1 or 6: UP, 2: MOVE" (data_description).
+_HMOG_ACTION_MAP = {0: ACTION_DOWN, 5: ACTION_DOWN,
+                    1: ACTION_UP, 6: ACTION_UP,
+                    2: ACTION_MOVE, 3: ACTION_CANCEL}
 
 TOUCH_COLUMNS = ["timestamp", "action", "x", "y", "pressure", "size", "pointer_id"]
 SENSOR_COLUMNS = ["timestamp", "x", "y", "z"]
+
+NS_PER_MS = 1_000_000
+
+_SESSION_DIR_RE = re.compile(r"(?P<subject>[^/]+)/(?P<session>[^/]+_session_\d+)/")
 
 
 @dataclass(frozen=True)
@@ -73,6 +57,7 @@ class SessionId:
     subject_id: str
     session_id: str
     task_id: str
+    scenario: str = ""  # "sit" | "walk" | "" when unknown
 
 
 @dataclass
@@ -94,126 +79,161 @@ def _rebase(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _to_ms(ts: pd.Series) -> pd.Series:
-    """Convert raw HMOG timestamps to float milliseconds.
-
-    HMOG dumps have appeared in both ns and ms; heuristic: values above
-    1e12 are treated as nanoseconds.
-    """
-    ts = ts.astype(float)
-    if len(ts) and ts.abs().max() > 1e12:
-        return ts / 1e6
-    return ts
+def _empty_touch() -> pd.DataFrame:
+    return pd.DataFrame(columns=TOUCH_COLUMNS)
 
 
-def load_touch_file(path: Path) -> pd.DataFrame:
-    """Read one HMOG touch-event file into the RawTouchEvent schema."""
-    df = pd.read_csv(path, header=None)
-    df.columns = [f"c{i}" for i in range(df.shape[1])]
+def _empty_sensor() -> pd.DataFrame:
+    return pd.DataFrame(columns=SENSOR_COLUMNS)
 
+
+def _parse_touch_csv(raw: bytes) -> pd.DataFrame:
+    """TouchEvent.csv -> RawTouchEvent schema (timestamps in ms)."""
+    df = pd.read_csv(io.BytesIO(raw), header=None,
+                     names=["systime", "event_time", "activity_id",
+                            "pointer_count", "pointer_id", "action_id",
+                            "x", "y", "pressure", "size", "phone_orientation"])
     out = pd.DataFrame()
-    out["timestamp"] = _to_ms(df["c0"])
-    out["action"] = df["c1"].map(_HMOG_ACTION_MAP).fillna(-1).astype(int)
-    out["x"] = df["c2"].astype(float) if "c2" in df else np.nan
-    out["y"] = df["c3"].astype(float) if "c3" in df else np.nan
-    out["pressure"] = df["c4"].astype(float) if "c4" in df else np.nan
-    out["size"] = df["c5"].astype(float) if "c5" in df else np.nan
-    out["pointer_id"] = df["c6"].astype(int) if "c6" in df else 0
+    out["timestamp"] = df["event_time"].astype(float)          # already ms
+    out["action"] = df["action_id"].map(_HMOG_ACTION_MAP).fillna(-1).astype(int)
+    out["x"] = df["x"].astype(float)
+    out["y"] = df["y"].astype(float)
+    out["pressure"] = df["pressure"].astype(float)
+    out["size"] = df["size"].astype(float)
+    out["pointer_id"] = df["pointer_id"].astype(int)
     return _rebase(out[TOUCH_COLUMNS])
 
 
-def load_sensor_file(path: Path) -> pd.DataFrame:
-    """Read one HMOG accelerometer/gyroscope file."""
-    df = pd.read_csv(path, header=None)
-    df.columns = [f"c{i}" for i in range(df.shape[1])]
+def _parse_sensor_csv(raw: bytes) -> pd.DataFrame:
+    """Accelerometer.csv / Gyroscope.csv -> RawSensorEvent schema (ns -> ms)."""
+    df = pd.read_csv(io.BytesIO(raw), header=None,
+                     names=["systime", "event_time", "activity_id",
+                            "x", "y", "z", "phone_orientation"])
     out = pd.DataFrame()
-    out["timestamp"] = _to_ms(df["c0"])
-    out["x"] = df["c1"].astype(float)
-    out["y"] = df["c2"].astype(float)
-    out["z"] = df["c3"].astype(float)
+    out["timestamp"] = df["event_time"].astype(float) / NS_PER_MS
+    out["x"] = df["x"].astype(float)
+    out["y"] = df["y"].astype(float)
+    out["z"] = df["z"].astype(float)
     return _rebase(out[SENSOR_COLUMNS])
 
 
-_SESSION_RE = re.compile(
-    r"(?P<subject>[^/\\]+?)[/\\](?P<session>[^/\\]+?)[/\\](?P<file>[^/\\]+\.txt)$"
-)
+_SCENARIO_MAP = {1: "sit", 2: "walk"}
 
 
-def _find_first(directory: Path, patterns: list[str]) -> Path | None:
-    for pattern in patterns:
-        matches = sorted(directory.glob(pattern))
-        if matches:
-            return matches[0]
-    return None
+def _parse_activity_csv(raw: bytes) -> tuple[str, str]:
+    """Return (task_id, scenario) from Activity.csv's first row."""
+    try:
+        df = pd.read_csv(io.BytesIO(raw), header=None,
+                         names=["id", "subject_id", "session_number",
+                                "start_time", "end_time",
+                                "rel_start", "rel_end",
+                                "gesture_scenario", "task_id", "content_id"])
+        row = df.iloc[0]
+        return str(int(row["task_id"])), _SCENARIO_MAP.get(int(row["gesture_scenario"]), "")
+    except Exception:
+        return "", ""
 
 
-def iter_sessions(data_dir: Path) -> list[SessionData]:
-    """Discover sessions under ``data_dir`` and load them.
+def _sessions_from_zf(zf: zipfile.ZipFile) -> list[SessionData]:
+    """Yield sessions from one (subject) zip archive."""
+    names = [n for n in zf.namelist() if not n.endswith("/")]
+    sessions: dict[str, dict[str, str]] = {}
+    for name in names:
+        m = _SESSION_DIR_RE.match(name)
+        if not m:
+            continue
+        key = f"{m.group('subject')}/{m.group('session')}"
+        sessions.setdefault(key, {})[Path(name).name.lower()] = name
 
-    Expected layout (adapt as needed for your HMOG dump)::
+    out: list[SessionData] = []
+    for key in sorted(sessions, key=lambda k: int(k.rsplit("_", 1)[-1])
+                      if k.rsplit("_", 1)[-1].isdigit() else 0):
+        files = sessions[key]
+        subject, session_name = key.split("/", 1)
+        task_id, scenario = "", ""
+        if "activity.csv" in files:
+            task_id, scenario = _parse_activity_csv(zf.read(files["activity.csv"]))
+        out.append(SessionData(
+            session=SessionId(subject_id=subject, session_id=session_name,
+                              task_id=task_id, scenario=scenario),
+            touch=_parse_touch_csv(zf.read(files["touchevent.csv"]))
+                if "touchevent.csv" in files else _empty_touch(),
+            accel=_parse_sensor_csv(zf.read(files["accelerometer.csv"]))
+                if "accelerometer.csv" in files else _empty_sensor(),
+            gyro=_parse_sensor_csv(zf.read(files["gyroscope.csv"]))
+                if "gyroscope.csv" in files else _empty_sensor(),
+        ))
+    return out
 
-        data/hmog/<subject>/<session-or-task>/<files>.txt
 
-    Touch files are matched by name prefix ``tap``/``touch``; sensor files
-    by ``acc``/``accel`` and ``gyro``.
+def _iter_subject_zips(data_dir: Path):
+    """Yield (subject_hint, ZipFile) for every subject archive found.
+
+    Handles both the single ``hmog_dataset.zip`` (nested zips) and a
+    directory of loose ``<SubjectID>.zip`` files.
+    """
+    for outer_path in sorted(data_dir.glob("*.zip")):
+        with zipfile.ZipFile(outer_path) as outer:
+            inner_names = [n for n in outer.namelist()
+                           if n.lower().endswith(".zip")]
+            if inner_names:
+                for inner in sorted(inner_names):
+                    yield (Path(inner).stem,
+                           zipfile.ZipFile(io.BytesIO(outer.read(inner))))
+            else:
+                # Loose per-subject zip.
+                yield (outer_path.stem, zipfile.ZipFile(outer_path))
+
+
+def iter_sessions(data_dir: Path | str = "data/hmog",
+                  subjects: list[str] | None = None) -> list[SessionData]:
+    """Load all sessions from the HMOG zip(s) under ``data_dir``.
+
+    ``subjects`` optionally restricts which subject IDs are loaded
+    (useful to keep memory bounded during iteration).
     """
     data_dir = Path(data_dir)
     if not data_dir.exists():
         raise FileNotFoundError(
             f"HMOG data directory not found: {data_dir}. "
-            "Download the dataset into prototype/data/hmog/ first."
+            "Place hmog_dataset.zip (or per-subject zips) in prototype/data/hmog/."
         )
 
+    wanted = set(subjects) if subjects else None
     sessions: list[SessionData] = []
-    for session_dir in sorted(p for p in data_dir.rglob("*") if p.is_dir()):
-        touch_path = _find_first(session_dir, ["tap*.txt", "touch*.txt"])
-        acc_path = _find_first(session_dir, ["acc*.txt"])
-        gyro_path = _find_first(session_dir, ["gyro*.txt"])
-        if touch_path is None and acc_path is None and gyro_path is None:
+    for subject_hint, zf in _iter_subject_zips(data_dir):
+        if wanted and subject_hint not in wanted:
             continue
-
-        m = _SESSION_RE.match(str(session_dir))
-        subject = m.group("subject") if m else session_dir.parent.name
-        session_name = m.group("session") if m else session_dir.name
-        sid = SessionId(
-            subject_id=subject,
-            session_id=session_name,
-            task_id=session_name,
-        )
-        sessions.append(
-            SessionData(
-                session=sid,
-                touch=load_touch_file(touch_path) if touch_path else pd.DataFrame(columns=TOUCH_COLUMNS),
-                accel=load_sensor_file(acc_path) if acc_path else pd.DataFrame(columns=SENSOR_COLUMNS),
-                gyro=load_sensor_file(gyro_path) if gyro_path else pd.DataFrame(columns=SENSOR_COLUMNS),
-            )
-        )
+        with zf:
+            sessions.extend(_sessions_from_zf(zf))
 
     if not sessions:
         raise FileNotFoundError(
-            f"No HMOG session files found under {data_dir}. "
-            "Expected <subject>/<session>/{tap,acc,gyro}*.txt."
+            f"No HMOG sessions found under {data_dir}. Expected zip(s) "
+            "containing <SubjectID>/<SubjectID>_session_N/*.csv."
         )
     return sessions
 
 
-def read_session(subject_id: str, session_id: str, task_id: str,
+def iter_sessions_lazy(data_dir: Path | str = "data/hmog",
+                       subjects: list[str] | None = None):
+    """Generator version of iter_sessions — preferred for the full dataset
+    so only one subject's sessions are in memory at a time."""
+    data_dir = Path(data_dir)
+    if not data_dir.exists():
+        raise FileNotFoundError(f"HMOG data directory not found: {data_dir}")
+    wanted = set(subjects) if subjects else None
+    for subject_hint, zf in _iter_subject_zips(data_dir):
+        if wanted and subject_hint not in wanted:
+            continue
+        with zf:
+            yield from _sessions_from_zf(zf)
+
+
+def read_session(subject_id: str, session_id: str,
                  data_dir: Path | str = "data/hmog") -> SessionData:
     """Load one session by identity (raises KeyError if absent)."""
-    data_dir = Path(data_dir)
-    session_dir = data_dir / subject_id / session_id
-    touch_path = _find_first(session_dir, ["tap*.txt", "touch*.txt"])
-    acc_path = _find_first(session_dir, ["acc*.txt"])
-    gyro_path = _find_first(session_dir, ["gyro*.txt"])
-    if touch_path is None and acc_path is None and gyro_path is None:
-        raise KeyError(f"No session files for {subject_id}/{session_id}/{task_id}")
-    return SessionData(
-        session=SessionId(subject_id, session_id, task_id),
-        touch=load_touch_file(touch_path) if touch_path else pd.DataFrame(columns=TOUCH_COLUMNS),
-        accel=load_sensor_file(acc_path) if acc_path else pd.DataFrame(columns=SENSOR_COLUMNS),
-        gyro=load_sensor_file(gyro_path) if gyro_path else pd.DataFrame(columns=SENSOR_COLUMNS),
-    )
-
-
-def is_finite(x: float) -> bool:
-    return math.isfinite(x)
+    for s in iter_sessions_lazy(data_dir, subjects=[subject_id]):
+        if s.session.session_id == session_id:
+            return s
+    raise KeyError(f"Session not found: {subject_id}/{session_id}")

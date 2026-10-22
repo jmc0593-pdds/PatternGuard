@@ -28,7 +28,11 @@ SPEC_PATH = Path(__file__).resolve().parents[1] / ".." / "docs" / "architecture"
 
 def build_subject_vectors(sessions, window_size_ms: int,
                           feature_indices: list[int]) -> dict[str, np.ndarray]:
-    """Aggregate window vectors grouped by subject for one configuration."""
+    """Aggregate window vectors grouped by subject for one configuration.
+
+    ``sessions`` may be any iterable of ``SessionData`` (lazy loading keeps
+    only one subject's raw data in memory at a time).
+    """
     per_subject: dict[str, list[np.ndarray]] = {}
     for s in sessions:
         det = gesture_detector.detect(s.touch)
@@ -39,9 +43,7 @@ def build_subject_vectors(sessions, window_size_ms: int,
         if res.X.size == 0:
             continue
         per_subject.setdefault(s.session.subject_id, []).append(res.X[:, feature_indices])
-    return {
-        k: np.vstack(v) for k, v in per_subject.items()
-    }
+    return {k: np.vstack(v) for k, v in per_subject.items()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -55,23 +57,30 @@ def main(argv: list[str] | None = None) -> int:
                         choices=list(features.FEATURE_SETS.keys()))
     parser.add_argument("--contamination", type=float, default=0.05)
     parser.add_argument("--random-state", type=int, default=42)
+    parser.add_argument("--subjects", nargs="+", default=None,
+                        help="restrict to these subject IDs (zip file stems)")
     args = parser.parse_args(argv)
 
-    try:
-        sessions = loader.iter_sessions(args.data_dir)
-    except FileNotFoundError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-
-    print(f"Loaded {len(sessions)} sessions from {args.data_dir}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
-
     rows = []
     best = None
     for window_ms in args.window_sizes:
         for fset in args.feature_sets:
             idx = features.FEATURE_SETS[fset]
-            by_subject = build_subject_vectors(sessions, window_ms, idx)
+            try:
+                by_subject = build_subject_vectors(
+                    loader.iter_sessions_lazy(args.data_dir, args.subjects),
+                    window_ms, idx)
+            except FileNotFoundError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            if not by_subject:
+                print("error: no feature vectors produced — check data layout",
+                      file=sys.stderr)
+                return 2
+            print(f"[window={window_ms}ms set={fset}] "
+                  f"{len(by_subject)} subjects, "
+                  f"{sum(len(v) for v in by_subject.values())} vectors")
             per_subject, agg = evaluator.evaluate_all(
                 by_subject, contamination=args.contamination,
                 random_state=args.random_state)
