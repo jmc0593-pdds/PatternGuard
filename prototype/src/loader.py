@@ -49,7 +49,7 @@ NS_PER_MS = 1_000_000
 
 # Bump when the parsing/mapping logic changes so stale cached DataFrames
 # are not silently reused.
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 SESSIONS_PER_SUBJECT = 24
 
 _SESSION_DIR_RE = re.compile(r"(?P<subject>[^/]+)/(?P<session>[^/]+_session_\d+)/")
@@ -94,31 +94,40 @@ def _empty_sensor() -> pd.DataFrame:
 
 def _parse_touch_csv(raw: bytes) -> pd.DataFrame:
     """TouchEvent.csv -> RawTouchEvent schema (timestamps in ms)."""
-    df = pd.read_csv(io.BytesIO(raw), header=None,
-                     names=["systime", "event_time", "activity_id",
-                            "pointer_count", "pointer_id", "action_id",
-                            "x", "y", "pressure", "size", "phone_orientation"])
+    try:
+        df = pd.read_csv(io.BytesIO(raw), header=None,
+                         names=["systime", "event_time", "activity_id",
+                                "pointer_count", "pointer_id", "action_id",
+                                "x", "y", "pressure", "size", "phone_orientation"])
+    except pd.errors.EmptyDataError:
+        return _empty_touch()
     out = pd.DataFrame()
-    out["timestamp"] = df["event_time"].astype(float)          # already ms
+    out["timestamp"] = pd.to_numeric(df["event_time"], errors="coerce")  # ms
     out["action"] = df["action_id"].map(_HMOG_ACTION_MAP).fillna(-1).astype(int)
-    out["x"] = df["x"].astype(float)
-    out["y"] = df["y"].astype(float)
-    out["pressure"] = df["pressure"].astype(float)
-    out["size"] = df["size"].astype(float)
-    out["pointer_id"] = df["pointer_id"].astype(int)
+    out["x"] = pd.to_numeric(df["x"], errors="coerce")
+    out["y"] = pd.to_numeric(df["y"], errors="coerce")
+    out["pressure"] = pd.to_numeric(df["pressure"], errors="coerce")
+    out["size"] = pd.to_numeric(df["size"], errors="coerce")
+    out["pointer_id"] = pd.to_numeric(df["pointer_id"], errors="coerce") \
+        .fillna(0).astype(int)
+    out = out.dropna(subset=["timestamp", "x", "y"])
     return _rebase(out[TOUCH_COLUMNS])
 
 
 def _parse_sensor_csv(raw: bytes) -> pd.DataFrame:
     """Accelerometer.csv / Gyroscope.csv -> RawSensorEvent schema (ns -> ms)."""
-    df = pd.read_csv(io.BytesIO(raw), header=None,
-                     names=["systime", "event_time", "activity_id",
-                            "x", "y", "z", "phone_orientation"])
+    try:
+        df = pd.read_csv(io.BytesIO(raw), header=None,
+                         names=["systime", "event_time", "activity_id",
+                                "x", "y", "z", "phone_orientation"])
+    except pd.errors.EmptyDataError:
+        return _empty_sensor()
     out = pd.DataFrame()
-    out["timestamp"] = df["event_time"].astype(float) / NS_PER_MS
-    out["x"] = df["x"].astype(float)
-    out["y"] = df["y"].astype(float)
-    out["z"] = df["z"].astype(float)
+    out["timestamp"] = pd.to_numeric(df["event_time"], errors="coerce") / NS_PER_MS
+    out["x"] = pd.to_numeric(df["x"], errors="coerce")
+    out["y"] = pd.to_numeric(df["y"], errors="coerce")
+    out["z"] = pd.to_numeric(df["z"], errors="coerce")
+    out = out.dropna(subset=["timestamp"])
     return _rebase(out[SENSOR_COLUMNS])
 
 
