@@ -47,6 +47,11 @@ SENSOR_COLUMNS = ["timestamp", "x", "y", "z"]
 
 NS_PER_MS = 1_000_000
 
+# Bump when the parsing/mapping logic changes so stale cached DataFrames
+# are not silently reused.
+CACHE_VERSION = 1
+SESSIONS_PER_SUBJECT = 24
+
 _SESSION_DIR_RE = re.compile(r"(?P<subject>[^/]+)/(?P<session>[^/]+_session_\d+)/")
 
 
@@ -166,27 +171,86 @@ def _sessions_from_zf(zf: zipfile.ZipFile) -> list[SessionData]:
     return out
 
 
+def _cache_dir(data_dir: Path) -> Path:
+    return Path(data_dir) / "cache"
+
+
+def _subject_cache_path(cache: Path, subject: str, session_name: str) -> Path:
+    return cache / subject / f"{session_name}.pkl"
+
+
+def _save_session(cache: Path, s: SessionData) -> None:
+    path = _subject_cache_path(cache, s.session.subject_id, s.session.session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.to_pickle(
+        {"version": CACHE_VERSION, "task_id": s.session.task_id,
+         "scenario": s.session.scenario, "touch": s.touch,
+         "accel": s.accel, "gyro": s.gyro},
+        path)
+
+
+def _load_cached_subject(cache: Path, subject: str) -> list[SessionData] | None:
+    """Return all sessions of a subject from cache, or None on miss.
+
+    A hit requires SESSIONS_PER_SUBJECT pickles stored at the current
+    CACHE_VERSION; anything less is treated as a miss.
+    """
+    subject_dir = cache / subject
+    if not subject_dir.is_dir():
+        return None
+    paths = sorted(subject_dir.glob("*_session_*.pkl"))
+    if len(paths) != SESSIONS_PER_SUBJECT:
+        return None
+    sessions: list[SessionData] = []
+    for p in paths:
+        d = pd.read_pickle(p)
+        if d.get("version") != CACHE_VERSION:
+            return None
+        session_name = p.stem
+        sessions.append(SessionData(
+            session=SessionId(subject_id=subject, session_id=session_name,
+                              task_id=d["task_id"], scenario=d["scenario"]),
+            touch=d["touch"], accel=d["accel"], gyro=d["gyro"]))
+    sessions.sort(key=lambda s: int(s.session.session_id.rsplit("_", 1)[-1]))
+    return sessions
+
+
+def _open_inner_zip(outer_path: Path, inner_name: str) -> zipfile.ZipFile:
+    """Read a nested zip from the outer archive into memory and open it."""
+    with zipfile.ZipFile(outer_path) as outer:
+        return zipfile.ZipFile(io.BytesIO(outer.read(inner_name)))
+
+
 def _iter_subject_zips(data_dir: Path):
     """Yield (subject_hint, ZipFile) for every subject archive found.
 
     Handles both the single ``hmog_dataset.zip`` (nested zips) and a
     directory of loose ``<SubjectID>.zip`` files.
     """
+    """Yield (subject_hint, open_zip) pairs where ``open_zip()`` returns a
+    fresh ``ZipFile`` for that subject. The inner zip bytes are only read
+    when ``open_zip()`` is called, so cached subjects skip decompression
+    entirely."""
     for outer_path in sorted(data_dir.glob("*.zip")):
         with zipfile.ZipFile(outer_path) as outer:
             inner_names = [n for n in outer.namelist()
                            if n.lower().endswith(".zip")]
             if inner_names:
                 for inner in sorted(inner_names):
-                    yield (Path(inner).stem,
-                           zipfile.ZipFile(io.BytesIO(outer.read(inner))))
+                    yield (
+                        Path(inner).stem,
+                        lambda inner=inner, outer_path=outer_path:
+                            _open_inner_zip(outer_path, inner),
+                    )
             else:
                 # Loose per-subject zip.
-                yield (outer_path.stem, zipfile.ZipFile(outer_path))
+                yield (outer_path.stem,
+                       lambda p=outer_path: zipfile.ZipFile(p))
 
 
 def iter_sessions(data_dir: Path | str = "data/hmog",
-                  subjects: list[str] | None = None) -> list[SessionData]:
+                  subjects: list[str] | None = None,
+                  use_cache: bool = True) -> list[SessionData]:
     """Load all sessions from the HMOG zip(s) under ``data_dir``.
 
     ``subjects`` optionally restricts which subject IDs are loaded
@@ -199,14 +263,7 @@ def iter_sessions(data_dir: Path | str = "data/hmog",
             "Place hmog_dataset.zip (or per-subject zips) in prototype/data/hmog/."
         )
 
-    wanted = set(subjects) if subjects else None
-    sessions: list[SessionData] = []
-    for subject_hint, zf in _iter_subject_zips(data_dir):
-        if wanted and subject_hint not in wanted:
-            continue
-        with zf:
-            sessions.extend(_sessions_from_zf(zf))
-
+    sessions = list(iter_sessions_lazy(data_dir, subjects, use_cache))
     if not sessions:
         raise FileNotFoundError(
             f"No HMOG sessions found under {data_dir}. Expected zip(s) "
@@ -216,18 +273,33 @@ def iter_sessions(data_dir: Path | str = "data/hmog",
 
 
 def iter_sessions_lazy(data_dir: Path | str = "data/hmog",
-                       subjects: list[str] | None = None):
+                       subjects: list[str] | None = None,
+                       use_cache: bool = True):
     """Generator version of iter_sessions — preferred for the full dataset
-    so only one subject's sessions are in memory at a time."""
+    so only one subject's sessions are in memory at a time.
+
+    Parsed DataFrames are cached as pickles under ``data_dir/cache/<subject>/``;
+    a fully cached subject skips zip decompression entirely. Cache files are
+    invalidated automatically when CACHE_VERSION changes.
+    """
     data_dir = Path(data_dir)
     if not data_dir.exists():
         raise FileNotFoundError(f"HMOG data directory not found: {data_dir}")
+    cache = _cache_dir(data_dir)
     wanted = set(subjects) if subjects else None
-    for subject_hint, zf in _iter_subject_zips(data_dir):
+    for subject_hint, open_zip in _iter_subject_zips(data_dir):
         if wanted and subject_hint not in wanted:
             continue
-        with zf:
-            yield from _sessions_from_zf(zf)
+        if use_cache:
+            cached = _load_cached_subject(cache, subject_hint)
+            if cached is not None:
+                yield from cached
+                continue
+        with open_zip() as zf:
+            for s in _sessions_from_zf(zf):
+                if use_cache:
+                    _save_session(cache, s)
+                yield s
 
 
 def read_session(subject_id: str, session_id: str,

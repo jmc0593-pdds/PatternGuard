@@ -85,44 +85,42 @@ def detect(touch_df: pd.DataFrame,
         return DetectionResult(pd.DataFrame(columns=GESTURE_COLUMNS), rejected)
 
     df = touch_df.sort_values("timestamp")
-    active: dict[int, list[pd.Series]] = {}
+    active: dict[int, list] = {}
 
-    def flush(events: list[pd.Series], canceled: bool) -> None:
+    def flush(events: list, canceled: bool) -> None:
         if not events:
             return
         if canceled:
             rejected["canceled"] += 1
             return
         last = events[-1]
-        if int(last["action"]) not in (ACTION_UP,):
+        if int(last.action) != ACTION_UP:
             rejected["incomplete"] += 1
             return
 
         start, end = events[0], last
-        duration = float(end["timestamp"] - start["timestamp"])
+        duration = float(end.timestamp - start.timestamp)
         if duration <= 0:
             rejected["nonpositive_duration"] += 1
             return
 
-        sx, sy = float(start["x"]), float(start["y"])
-        ex, ey = float(end["x"]), float(end["y"])
+        sx, sy = float(start.x), float(start.y)
+        ex, ey = float(end.x), float(end.y)
         if not all(map(math.isfinite, (sx, sy, ex, ey))):
             rejected["invalid_geometry"] += 1
             return
 
         distance = math.hypot(ex - sx, ey - sy)
         velocity = distance / duration
-        pts = [(float(e["x"]), float(e["y"])) for e in events
-               if math.isfinite(e["x"]) and math.isfinite(e["y"])]
+        pts = [(float(e.x), float(e.y)) for e in events
+               if math.isfinite(e.x) and math.isfinite(e.y)]
         path = _path_length(pts)
         straightness = distance / path if path > 0 else 1.0
 
-        pressures = [float(e["pressure"]) for e in events
-                     if "pressure" in e and math.isfinite(e["pressure"])
-                     and float(e["pressure"]) >= 0]
-        sizes = [float(e["size"]) for e in events
-                 if "size" in e and math.isfinite(e["size"])
-                 and float(e["size"]) >= 0]
+        pressures = [float(e.pressure) for e in events
+                     if math.isfinite(e.pressure) and float(e.pressure) >= 0]
+        sizes = [float(e.size) for e in events
+                 if math.isfinite(e.size) and float(e.size) >= 0]
 
         gtype = _classify(duration, distance, velocity, straightness, th)
         if gtype is None:
@@ -133,8 +131,8 @@ def detect(touch_df: pd.DataFrame,
             return
 
         gestures.append({
-            "start_timestamp": float(start["timestamp"]),
-            "end_timestamp": float(end["timestamp"]),
+            "start_timestamp": float(start.timestamp),
+            "end_timestamp": float(end.timestamp),
             "type": gtype,
             "duration_ms": duration,
             "distance_px": distance,
@@ -144,9 +142,9 @@ def detect(touch_df: pd.DataFrame,
             "start_x": sx, "start_y": sy, "end_x": ex, "end_y": ey,
         })
 
-    for _, row in df.iterrows():
-        pid = int(row["pointer_id"]) if "pointer_id" in row else 0
-        action = int(row["action"])
+    for row in df.itertuples(index=False):
+        pid = int(getattr(row, "pointer_id", 0))
+        action = int(row.action)
         if action == ACTION_DOWN:
             flush(active.pop(pid, []), canceled=True)
             active[pid] = [row]

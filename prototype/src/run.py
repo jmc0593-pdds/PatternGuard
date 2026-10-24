@@ -26,12 +26,14 @@ SPEC_PATH = Path(__file__).resolve().parents[1] / ".." / "docs" / "architecture"
     "window_statistics" / "feature_vector_spec.json"
 
 
-def build_subject_vectors(sessions, window_size_ms: int,
-                          feature_indices: list[int]) -> dict[str, np.ndarray]:
-    """Aggregate window vectors grouped by subject for one configuration.
+def build_subject_vectors(sessions, window_size_ms: int
+                          ) -> dict[str, np.ndarray]:
+    """Aggregate full 29-column window vectors grouped by subject.
 
-    ``sessions`` may be any iterable of ``SessionData`` (lazy loading keeps
-    only one subject's raw data in memory at a time).
+    Feature subsets are applied later as column slices — the vector itself
+    is identical for every feature set. ``sessions`` may be any iterable of
+    ``SessionData`` (lazy loading keeps only one subject's raw data in
+    memory at a time).
     """
     per_subject: dict[str, list[np.ndarray]] = {}
     for s in sessions:
@@ -42,7 +44,7 @@ def build_subject_vectors(sessions, window_size_ms: int,
         )
         if res.X.size == 0:
             continue
-        per_subject.setdefault(s.session.subject_id, []).append(res.X[:, feature_indices])
+        per_subject.setdefault(s.session.subject_id, []).append(res.X)
     return {k: np.vstack(v) for k, v in per_subject.items()}
 
 
@@ -59,28 +61,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--random-state", type=int, default=42)
     parser.add_argument("--subjects", nargs="+", default=None,
                         help="restrict to these subject IDs (zip file stems)")
+    parser.add_argument("--no-cache", action="store_true",
+                        help="skip the parsed-DataFrame pickle cache")
     args = parser.parse_args(argv)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
     best = None
     for window_ms in args.window_sizes:
+        try:
+            full_vectors = build_subject_vectors(
+                loader.iter_sessions_lazy(args.data_dir, args.subjects,
+                                          use_cache=not args.no_cache),
+                window_ms)
+        except FileNotFoundError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if not full_vectors:
+            print("error: no feature vectors produced — check data layout",
+                  file=sys.stderr)
+            return 2
+        print(f"[window={window_ms}ms] {len(full_vectors)} subjects, "
+              f"{sum(len(v) for v in full_vectors.values())} vectors")
+
         for fset in args.feature_sets:
             idx = features.FEATURE_SETS[fset]
-            try:
-                by_subject = build_subject_vectors(
-                    loader.iter_sessions_lazy(args.data_dir, args.subjects),
-                    window_ms, idx)
-            except FileNotFoundError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-                return 2
-            if not by_subject:
-                print("error: no feature vectors produced — check data layout",
-                      file=sys.stderr)
-                return 2
-            print(f"[window={window_ms}ms set={fset}] "
-                  f"{len(by_subject)} subjects, "
-                  f"{sum(len(v) for v in by_subject.values())} vectors")
+            by_subject = {s: X[:, idx] for s, X in full_vectors.items()}
             per_subject, agg = evaluator.evaluate_all(
                 by_subject, contamination=args.contamination,
                 random_state=args.random_state)
