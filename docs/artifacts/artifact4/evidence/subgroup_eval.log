@@ -1,0 +1,23 @@
+100 subjects, 125526 vectors, window=10000ms, set=full
+mitigation    axis   level  n_owners  n_owner_test  n_intruder  owner_fpr  owner_fpr_ci95  owner_fpr_pooled  intruder_tpr  intruder_tpr_ci95  intruder_tpr_pooled      auc  auc_ci95
+      none  global     all       100         37658    12427074   0.049829        0.002796          0.050268      0.142228           0.017386             0.142144 0.701937  0.013681
+      none context     sit       100         18317     6028803   0.041969        0.003606          0.041819      0.109782           0.012124             0.109738 0.697762  0.015137
+      none context    walk       100         19341     6398271   0.057307        0.004161          0.058270      0.172792           0.023722             0.172680 0.707149  0.017003
+      none    task     map       100          9628     3192849   0.122728        0.010273          0.120897      0.215371           0.020059             0.215302 0.640308  0.020327
+      none    task reading       100         11136     3683889   0.040790        0.005537          0.039422      0.075551           0.013651             0.075490 0.676555  0.019432
+      none    task writing       100         16894     5550336   0.015909        0.003111          0.017166      0.144407           0.020043             0.144300 0.768599  0.020517
+      task  global     all       100         37658    12427074   0.054716        0.002816          0.054676      0.195097           0.015502             0.195037 0.701937  0.013681
+      task context     sit       100         18317     6028803   0.043081        0.003419          0.042365      0.157182           0.011263             0.157170 0.697762  0.015137
+      task context    walk       100         19341     6398271   0.065590        0.004731          0.066336      0.230813           0.021910             0.230717 0.707149  0.017003
+      task    task     map       100          9628     3192849   0.058454        0.005671          0.057333      0.120167           0.016395             0.120124 0.640308  0.020327
+      task    task reading       100         11136     3683889   0.055410        0.005220          0.055675      0.130068           0.020036             0.129965 0.676555  0.019432
+      task    task writing       100         16894     5550336   0.051890        0.005071          0.052504      0.281393           0.022427             0.281321 0.768599  0.020517
+   context  global     all       100         37658    12427074   0.051716        0.002809          0.051915      0.147453           0.017948             0.147378 0.701937  0.013681
+   context context     sit       100         18317     6028803   0.050838        0.003992          0.051373      0.138981           0.018172             0.138915 0.697762  0.015137
+   context context    walk       100         19341     6398271   0.052590        0.003869          0.052427      0.155429           0.020947             0.155352 0.707149  0.017003
+   context    task     map       100          9628     3192849   0.126856        0.010789          0.124636      0.222972           0.020990             0.222908 0.640308  0.020327
+   context    task reading       100         11136     3683889   0.041768        0.005412          0.040230      0.078637           0.014393             0.078594 0.676555  0.019432
+   context    task writing       100         16894     5550336   0.017176        0.003317          0.018172      0.149682           0.020399             0.149583 0.768599  0.020517
+none {'n_owners_both_contexts': 100, 'mean_walk_minus_sit_fpr': 0.015338406188399677, 'mean_abs_context_gap': 0.025634386904859027, 'share_owners_context_gap_gt_threshold': 0.12, 'n_owners_all_tasks': 100, 'mean_task_gap_max_min': 0.11211622977212979, 'share_owners_task_gap_gt_threshold': 0.9, 'threshold': 0.05}
+task {'n_owners_both_contexts': 100, 'mean_walk_minus_sit_fpr': 0.0225091429861773, 'mean_abs_context_gap': 0.030944764584441526, 'share_owners_context_gap_gt_threshold': 0.2, 'n_owners_all_tasks': 100, 'mean_task_gap_max_min': 0.04665131579216781, 'share_owners_task_gap_gt_threshold': 0.42, 'threshold': 0.05}
+context {'n_owners_both_contexts': 100, 'mean_walk_minus_sit_fpr': 0.0017523281825126413, 'mean_abs_context_gap': 0.021296126253244382, 'share_owners_context_gap_gt_threshold': 0.06, 'n_owners_all_tasks': 100, 'mean_task_gap_max_min': 0.11609042265374216, 'share_owners_task_gap_gt_threshold': 0.9, 'threshold': 0.05}
