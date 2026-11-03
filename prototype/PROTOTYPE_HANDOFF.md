@@ -1,0 +1,120 @@
+# Python Prototype: Status and Remaining Work
+
+Last updated: 2026-11-03.
+
+## Purpose
+
+Resume the Python validation work without repeating completed experiments or confusing an experimental result with production approval. The next capstone implementation phase can proceed with a pure Kotlin/JVM Isolation Forest and an internal Android MVP; the Python improvements below are not all prerequisites for starting Kotlin.
+
+## Completed and Verified
+
+- Shared timestamp origin across touch, accelerometer, and gyroscope within each session.
+- Separate version-3 parsed-session cache, preserving older caches.
+- Session-aware feature vectors, source/sample diagnostics, and exclusion of trailing incomplete windows using the last observed session timestamp.
+- Deterministic, balanced session partitions per subject: 12 training, 6 calibration, and 6 test sessions. Each task/context combination contributes two training repetitions, one calibration repetition, and one test repetition. This is not a verified chronological or cross-day split.
+- Owner-only threshold calibration for target FPRs of 1% and 5%, using the higher quantile and a strict score-greater-than-threshold alert rule.
+- Configuration selection using calibration only; the selected model is evaluated on reserved test sessions without refitting.
+- Twelve configurations: windows of 10, 15, and 30 seconds, each with `full`, `touch_only`, `motion_only`, and `sensor_only` features.
+- Winner-specific task/context reports, owner-bootstrap confidence intervals, FPR gaps, and session-level alert/censoring diagnostics.
+- Finite permutation importances computed on two-class calibration data, not test data.
+- A model contract distinguishing the 29 extracted features from the selected model inputs; no automatic production approval or canonical Kotlin schema freeze.
+- Latest executed test suite: **31 tests passed**. Updated smoke run and full HMOG run completed successfully.
+- Post-run checks reproduced the selection and summary metrics, checked finite importances, and confirmed disjoint 12/6/6 session assignments. No changes to versioned historical artifact evidence were found.
+
+No evaluation is still running at this handoff. Source changes and new tests were not committed during this work; inspect Git status before continuing.
+
+## Results to Resume From
+
+Full run: `output/validation_v2_full_20261103/`.
+
+- Manifest status: `complete`.
+- Eligible subjects: **98**. Subjects `526319` and `796581` were excluded for incomplete session inventories, with 23 sessions each.
+- Winner selected on calibration: **30 seconds, `motion_only`, 17 inputs**.
+- `motion_only` includes `gesture_density`; it is not a pure motion-sensor configuration. `sensor_only` contains the 16 accelerometer/gyroscope features without that touch-derived anchor.
+
+Reserved-test macro averages for the winner:
+
+| Operating point | Owner FPR | Intruder TPR | ROC AUC |
+|---|---:|---:|---:|
+| Target calibration FPR 1% | 1.85% | 8.65% | 0.7529 |
+| Target calibration FPR 5% | 6.14% | 25.08% | 0.7529 |
+| Native model threshold | 9.28% | 33.04% | 0.7529 |
+
+These are window-level metrics, not false lockouts per session or probabilities of owner identity. A calibration target does not guarantee the same FPR on unseen sessions. The results justify continued experimental development, not autonomous security enforcement.
+
+### Important run files
+
+- `manifest.json`: versions, parameters, coverage exclusions, dataset fingerprints, and completion status.
+- `session_split.csv`, `coverage.csv`, `excluded_sessions.csv`, `session_coverage_<window>.json`: partition and coverage audit.
+- `calibration_comparison.csv`, `calibration_per_owner_*.csv`, `calibration_summary_*.csv`: development results for all configurations.
+- `selection.json`: calibration-only selection decision.
+- `model_contract.json`: extraction schema, selected input order, and owner thresholds.
+- `feature_importance.csv`: sampled-owner calibration permutation importance.
+- `test_per_owner.csv`, `test_summary.csv`, `test_report.md`, `test_gaps.json`: reserved-test results.
+- `test_session_diagnostics.csv`, `test_session_summary.csv`: alert and censoring diagnostics.
+
+Both `output/` and HMOG data/caches are Git-ignored. A fresh clone will not contain these results. Preserve approved aggregate results separately if needed, but never bundle or commit raw HMOG data or raw-data caches.
+
+## Remaining Python Work
+
+### Priority 1: Close engineering and reproducibility gaps
+
+- [ ] Add an end-to-end synthetic CLI test covering extraction, partitioning, calibration selection, contract export, final reporting, and the nonempty-output-directory guard.
+- [ ] Extend the existing test-data-independence test to the runner itself: changing only held-out feature values must not change the selected configuration or calibrated thresholds.
+- [ ] Add tests for stale vector caches, provenance changes, malformed metadata, missing subgroups, oracle-threshold fallback, and aggregate/report regeneration.
+- [ ] Strengthen provenance. Vector fingerprints hash loader/aggregator/features/gesture code and archive name/size/mtime, but do not hash `run.py` extraction logic or the dataset contents. Record evaluation/reporting code revisions or hashes too. Version changes to extraction logic explicitly and review parsed-session cache invalidation as well as vector-cache invalidation.
+- [ ] Review legacy paths retained in `run.py`, `evaluator.py`, and `subgroup_eval.py`. The new CLI uses the session-based protocol, but older helpers remain available. Clearly separate or retire them without silently changing historical experiment definitions.
+- [ ] Improve run observability: durable progress logs, current subject/window/configuration, explicit failed/interrupted status, and validated checkpoint/resume behavior. Do not interpret a manually maintained task indicator as a live process monitor.
+- [ ] Update the existing `README.md` and `python_prototype.md` to match the new protocol. They still describe historical metrics, three feature subsets, and older output locations/commands. Do not run the old example with `--out-dir output` against the populated historical directory.
+- [ ] Review and commit the implementation, tests, and handoff after checking the diff. No commit or push has been made automatically.
+
+### Priority 2: Improve evaluation before making stronger claims
+
+- [ ] Review low-performing owners, feature availability/sample counts, task/context gaps, and the full session-level diagnostics rather than relying on global AUC.
+- [ ] Evaluate temporal evidence aggregation, persistence, and hysteresis as explicit policies. Measure false authentication requests per session and time to detection, retaining undetected sessions as censored observations.
+- [ ] Define acceptance criteria before tuning: acceptable user interruptions, detection rate, observation delay, coverage, and resource usage. A window FPR is not a lockout rate.
+- [ ] Keep context/task-specific calibration optional and labeled as an oracle experiment. The completed full run did not enable `--oracle-mitigations`; no deployable task/context classifier has been validated.
+- [ ] If changing features, normalization, model settings, or algorithms, use development data to make those decisions and reserve new independent evaluation data. The current test results have already been inspected; do not repeatedly tune against them and still call them an untouched final test.
+- [ ] Preserve explicit limitations: shared intruders make owner-bootstrap intervals approximate; balanced repetitions do not establish cross-day generalization; HMOG does not provide real owner-to-intruder handover timing.
+
+## Bridge to the Kotlin/Android Capstone Phase
+
+The project description explicitly requires a from-scratch pure Kotlin Isolation Forest. Retain it as the baseline rather than switching algorithms solely because the exploratory result is imperfect.
+
+- [ ] Implement a pure Kotlin/JVM core independently of Android UI/services: subsampling, random splits, stopping conditions, leaf-size path correction, average path length, and anomaly-score normalization.
+- [ ] Prepare small deterministic Python reference fixtures for fixed trees and inputs. Test model correctness separately from biometric recognition quality. Equal seeds across Kotlin and scikit-learn do not guarantee identical random forests.
+- [ ] Specify score orientation and threshold semantics. An Isolation Forest anomaly score is not directly the probability that the current user is the owner.
+- [ ] Port the extractor with the existing numerical reference cases and explicit feature order. Treat 30 seconds and the 17-input winner as provisional experiment settings, not an approved final schema.
+- [ ] Resolve the signal mismatch before claiming equivalence: HMOG acceleration excludes gravity, whereas the current Android contract includes it. Do not invent a missing gravity component in HMOG.
+- [ ] Build an internal-app observation-mode pilot with local enrollment/calibration and protected storage. Capture what Android actually makes available before expanding to system-wide collection.
+- [ ] Collect consented, independent sessions across days/devices and controlled handovers; measure battery, CPU, memory, false alerts per session, and detection delay.
+- [ ] Defer autonomous blocking and unverified automatic profile updates until the complete policy is validated. Preserve a conventional authentication/recovery path.
+
+## Commands for Resuming
+
+Run from `prototype/` using Git Bash on Windows:
+
+```bash
+./.venv/Scripts/python.exe -m pytest tests/ -q
+
+./.venv/Scripts/python.exe -u -m src.run \
+  --subjects 100669 151985 171538 \
+  --window-sizes 10000 \
+  --feature-sets full sensor_only \
+  --out-dir output/validation_v2_smoke_NEW_RUN_ID
+
+./.venv/Scripts/python.exe -u -m src.run \
+  --window-sizes 10000 15000 30000 \
+  --feature-sets full touch_only motion_only sensor_only \
+  --out-dir output/validation_v2_full_NEW_RUN_ID
+```
+
+Replace `NEW_RUN_ID` with a fresh identifier. The runner rejects a nonempty output directory. Do not repeat the full experiment merely to inspect existing results; start with the completed manifest, report, and tests. Use `--no-cache` only when an explicit raw-data rebuild is required.
+
+The independent subgroup CLI accepts `--run-dir` for a completed new-protocol run and regenerates its report files from saved per-owner results; it does not independently retrain or choose a default 10-second/full model. Preserve a copy first if exact original generated reports must remain immutable.
+
+## Historical Evidence and Data Handling
+
+- Do not overwrite `docs/artifacts/artifact4/evidence/` or `docs/artifacts/artifact5/evidence/` without a separate, explicit evidence-update decision.
+- Older top-level `output/window_comparison.csv`, `output/frozen_schema.json`, and subgroup reports belong to the previous protocol. Do not mix their metrics or contract with the session-based run.
+- Keep raw HMOG data research-only and local. Apply the documented retention policy when validation is finished; deletion is a separate explicitly approved action, not part of resuming this checklist.

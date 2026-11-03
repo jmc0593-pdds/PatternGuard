@@ -49,7 +49,7 @@ NS_PER_MS = 1_000_000
 
 # Bump when the parsing/mapping logic changes so stale cached DataFrames
 # are not silently reused.
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 SESSIONS_PER_SUBJECT = 24
 
 _SESSION_DIR_RE = re.compile(r"(?P<subject>[^/]+)/(?P<session>[^/]+_session_\d+)/")
@@ -75,12 +75,12 @@ class SessionData:
     gyro: pd.DataFrame
 
 
-def _rebase(df: pd.DataFrame) -> pd.DataFrame:
+def _rebase(df: pd.DataFrame, origin: float) -> pd.DataFrame:
     """Rebase timestamps so the session's first observation is t=0 ms."""
     if df.empty:
         return df
     df = df.copy()
-    df["timestamp"] = df["timestamp"] - df["timestamp"].min()
+    df["timestamp"] = df["timestamp"] - origin
     return df
 
 
@@ -111,7 +111,7 @@ def _parse_touch_csv(raw: bytes) -> pd.DataFrame:
     out["pointer_id"] = pd.to_numeric(df["pointer_id"], errors="coerce") \
         .fillna(0).astype(int)
     out = out.dropna(subset=["timestamp", "x", "y"])
-    return _rebase(out[TOUCH_COLUMNS])
+    return out[TOUCH_COLUMNS]
 
 
 def _parse_sensor_csv(raw: bytes) -> pd.DataFrame:
@@ -128,7 +128,7 @@ def _parse_sensor_csv(raw: bytes) -> pd.DataFrame:
     out["y"] = pd.to_numeric(df["y"], errors="coerce")
     out["z"] = pd.to_numeric(df["z"], errors="coerce")
     out = out.dropna(subset=["timestamp"])
-    return _rebase(out[SENSOR_COLUMNS])
+    return out[SENSOR_COLUMNS]
 
 
 _SCENARIO_MAP = {1: "sit", 2: "walk"}
@@ -177,11 +177,17 @@ def _sessions_from_zf(zf: zipfile.ZipFile) -> list[SessionData]:
             gyro=_parse_sensor_csv(zf.read(files["gyroscope.csv"]))
                 if "gyroscope.csv" in files else _empty_sensor(),
         ))
+        session = out[-1]
+        sources = [session.touch, session.accel, session.gyro]
+        starts = [df.timestamp.min() for df in sources if not df.empty]
+        if starts:
+            origin = min(starts)
+            session.touch, session.accel, session.gyro = [_rebase(df, origin) for df in sources]
     return out
 
 
 def _cache_dir(data_dir: Path) -> Path:
-    return Path(data_dir) / "cache"
+    return Path(data_dir) / "cache" / f"sessions_v{CACHE_VERSION}"
 
 
 def _subject_cache_path(cache: Path, subject: str, session_name: str) -> Path:

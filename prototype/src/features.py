@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from typing import Sequence
 
+import numpy as np
+
 VECTOR_LENGTH = 29
 
 # Ordered feature names, indices 0-28, matching feature_vector_spec.json.
@@ -56,6 +58,7 @@ FEATURE_SETS: dict[str, list[int]] = {
     "full": list(range(VECTOR_LENGTH)),
     "touch_only": TOUCH_INDICES + HYBRID_INDICES,
     "motion_only": ACCEL_INDICES + GYRO_INDICES + HYBRID_INDICES,
+    "sensor_only": ACCEL_INDICES + GYRO_INDICES,
 }
 
 # Reference-case tolerance from window_statistics/README.md.
@@ -98,18 +101,13 @@ def sensor_block_stats(samples: Sequence[tuple[float, float, float]]) -> list[fl
     `samples` must already be quality-filtered (finite axes, valid timestamp).
     Returns zeros when there are no valid samples.
     """
-    if not samples:
+    if len(samples) == 0:
         return [0.0] * 8
-    xs = [s[0] for s in samples]
-    ys = [s[1] for s in samples]
-    zs = [s[2] for s in samples]
-    mags = [magnitude(*s) for s in samples]
-    return [
-        pop_mean(xs), pop_std(xs),
-        pop_mean(ys), pop_std(ys),
-        pop_mean(zs), pop_std(zs),
-        max(mags), pop_std(mags),
-    ]
+    values = np.asarray(samples, dtype=np.float64)
+    means, stds = values.mean(axis=0), values.std(axis=0, ddof=0)
+    magnitudes = np.sqrt(np.square(values).sum(axis=1))
+    return [float(v) for v in (means[0], stds[0], means[1], stds[1], means[2], stds[2],
+                              magnitudes.max(), magnitudes.std(ddof=0))]
 
 
 def within_tolerance(actual: float, expected: float) -> bool:

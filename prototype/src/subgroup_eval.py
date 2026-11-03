@@ -177,7 +177,7 @@ def _markdown_table(df: pd.DataFrame) -> str:
     return "\n".join([head, sep, *body])
 
 
-def main(argv=None) -> int:
+def _legacy_main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path, default=Path("data/hmog"))
     ap.add_argument("--out-dir", type=Path, default=Path("output"))
@@ -213,6 +213,75 @@ def main(argv=None) -> int:
     print(summary.to_string(index=False))
     for m, g in gaps.items():
         print(m, g)
+    return 0
+
+
+def subgroup_gaps(rows: pd.DataFrame, seed=42) -> dict:
+    from .evaluator import bootstrap_ci
+
+    result = {}
+    selected = rows[rows.operating_point == "fpr_05"]
+    for mitigation, group in selected.groupby("mitigation"):
+        metrics = {}
+        for axis, levels in (("context", ["sit", "walk"]),
+                             ("task", ["reading", "writing", "map"])):
+            pivot = group[group.axis == axis].pivot(index="owner", columns="level", values="owner_fpr")
+            if not set(levels).issubset(pivot.columns):
+                metrics[axis] = {"status": "unavailable", "n_owners": 0}
+                continue
+            pivot = pivot[levels].dropna()
+            if pivot.empty:
+                metrics[axis] = {"status": "unavailable", "n_owners": 0}
+                continue
+            gaps = (pivot.walk - pivot.sit).abs() if axis == "context" else pivot.max(axis=1) - pivot.min(axis=1)
+            low, high = bootstrap_ci(gaps.to_numpy(), seed)
+            metrics[axis] = {"status": "available", "n_owners": len(gaps),
+                             "mean_abs_gap": float(gaps.mean()), "ci95_low": low, "ci95_high": high,
+                             "share_owners_gap_gt_005": float((gaps > 0.05).mean())}
+            if axis == "context":
+                metrics[axis]["mean_walk_minus_sit"] = float((pivot.walk - pivot.sit).mean())
+        result[mitigation] = metrics
+    return result
+
+
+def write_reports(rows: pd.DataFrame, out: Path, seed=42):
+    import json
+    from .evaluator import summarize_scores
+
+    if rows.empty or set(rows.partition) != {"test"}:
+        raise ValueError("Final subgroup reports require test scores from the frozen winner")
+    summary = summarize_scores(rows, seed)
+    rows.to_csv(out / "test_per_owner.csv", index=False)
+    summary.to_csv(out / "test_summary.csv", index=False)
+    gaps = subgroup_gaps(rows, seed)
+    (out / "test_gaps.json").write_text(json.dumps(gaps, indent=2, allow_nan=False), encoding="utf-8")
+    columns = ["mitigation", "operating_point", "axis", "level", "n_owners", "owner_fpr", "intruder_tpr", "auc"]
+    lines = ["# Reserved-session evaluation of the calibration-selected winner", "",
+        "Thresholds use owner calibration only. Alerts: negative decision_function > threshold.",
+        "Native is the training-derived threshold; fpr_01/fpr_05 are calibration targets, not guaranteed test rates.",
+        "Counts of intruder evaluations reuse windows across owner models; they are not unique samples.",
+        "Bootstrap resamples owner models, not windows; intervals remain approximate because intruders are shared.",
+        "Task/context mitigations, when present, are oracle-label experiments, not a deployable classifier.", "",
+        _markdown_table(summary[columns]), "", "## FPR gaps at fpr_05", "",
+        "```json", json.dumps(gaps, indent=2), "```", "",
+        "Sequential diagnostics use recorded window end times from session origin. Undetected sessions are censored.",
+        "First-alert times are not estimates of real owner-to-intruder transitions or lockout policy behavior."]
+    (out / "test_report.md").write_text("\n".join(lines), encoding="utf-8")
+    return summary
+
+
+def main(argv=None) -> int:
+    import json
+
+    ap = argparse.ArgumentParser(description="Regenerate winner subgroup reports from a completed validation run")
+    ap.add_argument("--run-dir", type=Path, required=True)
+    args = ap.parse_args(argv)
+    manifest = json.loads((args.run_dir / "manifest.json").read_text(encoding="utf-8"))
+    selection = json.loads((args.run_dir / "selection.json").read_text(encoding="utf-8"))
+    if manifest.get("status") != "complete" or selection.get("test_used") is not False:
+        ap.error("Requires a completed run with calibration-only selection")
+    rows = pd.read_csv(args.run_dir / "test_per_owner.csv", dtype={"owner": str})
+    write_reports(rows, args.run_dir, manifest["parameters"]["random_state"])
     return 0
 
 
