@@ -11,4 +11,4 @@ plugins {
 }
 
 rootProject.name = "kotlinAlgorithm"
-include("lib")
+include("lib", "featureExtractor", "benchmarks")

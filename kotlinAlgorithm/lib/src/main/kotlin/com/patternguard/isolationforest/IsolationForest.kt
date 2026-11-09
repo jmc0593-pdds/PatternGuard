@@ -32,8 +32,9 @@ class IsolationForest private constructor(
 
     /** Classic Isolation Forest anomaly score in `(0, 1]`; higher = more anomalous. */
     fun anomalyScore(sample: DoubleArray): Double {
+        val length = pathLength(sample)
         if (normalizer == 0.0) return 1.0
-        return 2.0.pow(-pathLength(sample) / normalizer)
+        return 2.0.pow(-length / normalizer)
     }
 
     fun scoreAll(samples: List<DoubleArray>): DoubleArray =

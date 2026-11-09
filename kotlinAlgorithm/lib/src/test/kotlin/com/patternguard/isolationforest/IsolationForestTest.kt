@@ -40,6 +40,15 @@ class IsolationForestTest {
     }
 
     @Test
+    fun singletonModelStillValidatesQueries() {
+        val forest = IsolationForest.fit(listOf(doubleArrayOf(1.0)))
+        assertEquals(1.0, forest.anomalyScore(doubleArrayOf(1.0)))
+        assertFailsWith<IllegalArgumentException> { forest.anomalyScore(doubleArrayOf()) }
+        assertFailsWith<IllegalArgumentException> { forest.anomalyScore(doubleArrayOf(Double.NaN)) }
+        assertFailsWith<IllegalArgumentException> { forest.anomalyScore(doubleArrayOf(Double.POSITIVE_INFINITY)) }
+    }
+
+    @Test
     fun fitIsDeterministicForSameSeed() {
         val data = List(40) { doubleArrayOf(it % 10.0, it % 3.0) }
         val config = IsolationForestConfig(numberOfTrees = 20, subsampleSize = 16, randomSeed = 99)
