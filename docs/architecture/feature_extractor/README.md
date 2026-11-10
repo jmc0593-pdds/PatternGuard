@@ -40,6 +40,8 @@ The statistical contract lives in [`../window_statistics`](../window_statistics/
 
 ## Quick reference
 
+> **App implementation note**: the Android app architecture ([`../android_app`](../android_app/README.md)) adopts the experimental winner — **30-second windows** and the **17-input `motion_only` projection** — as its provisional implementation default. The 15 s / 29-dimension values below remain the documented candidate schema defaults; neither is frozen.
+
 - **Default window size**: 15 seconds (10 s and 30 s will be compared in Python).
 - **Default vector length**: 29 dimensions (candidate schema, not frozen).
 - **Primary output**: one `FeatureVector` row per completed window.

@@ -2,7 +2,9 @@
 
 ## Scope and status
 
-This folder is the canonical definition of window statistics. The current **candidate** produces 29 values per complete 15-second window. Mathematical definition is separate from experimental validation: HMOG comparison of 10, 15, and 30 seconds is still pending. Neither the window size nor feature selection is frozen.
+This folder is the canonical definition of window statistics. The current **candidate** produces 29 values per complete 15-second window. Mathematical definition is separate from experimental validation: neither the window size nor feature selection is frozen.
+
+The HMOG comparison has since completed and selected **30-second windows** with a **17-input `motion_only` projection** as the provisional implementation default for the app (see [`../android_app/configuration.md`](../android_app/configuration.md) and `prototype/output/validation_v2_full_20261103/model_contract.json`). The 29-dimension extraction schema below remains the canonical vector layout; the 17-input selection is a projection of it, not a schema change.
 
 | Document | Responsibility |
 |---|---|
