@@ -3,6 +3,14 @@ plugins {
     `java-library`
 }
 
+group = "com.patternguard"
+version = "0.1.0"
+kotlin.compilerOptions.jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 repositories { mavenCentral() }
 
 dependencies {
