@@ -9,6 +9,23 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
     val latestVector = dao.observeLatestVector()
     val vectorCount = dao.observeVectorCount()
     val latestSession = dao.observeSession()
+    val latestScore = dao.observeLatestScore()
+
+    /** Invoked after each window commit with the persisted vector, if any. */
+    var onVectorCommitted: (suspend (FeatureVectorEntity) -> Unit)? = null
+
+    fun vectorCountSince(sinceMillis: Long) = dao.observeVectorCountSince(sinceMillis)
+    suspend fun vectorsSince(sinceMillis: Long) = dao.vectorsSince(sinceMillis)
+    suspend fun insertScore(score: ScoreLogEntity) = dao.insertScore(score)
+
+    /** Purges vectors, raw events, and scores. Used on baseline reset. */
+    suspend fun purgeTrainingData() {
+        db.withTransaction {
+            dao.deleteAllScores()
+            dao.deleteAllVectors()
+            dao.deleteAllRaw()
+        }
+    }
 
     suspend fun initialize(nowMillis: Long) {
         db.withTransaction {
@@ -34,6 +51,7 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
             }
             dao.saveSession(session)
         }
+        vector?.let { onVectorCommitted?.invoke(it) }
     }
     override suspend fun cleanup(session: CaptureSessionEntity, nowMillis: Long) {
         db.withTransaction {

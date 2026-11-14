@@ -33,6 +33,7 @@ tasks.register<Copy>("archiveConnectedResults") {
 }
 dependencies {
     implementation("com.patternguard:featureExtractor:0.1.0")
+    implementation("com.patternguard:lib:0.1.0")
     implementation(platform(libs.compose.bom))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

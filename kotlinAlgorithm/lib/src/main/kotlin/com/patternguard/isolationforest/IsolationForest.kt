@@ -40,6 +40,15 @@ class IsolationForest private constructor(
     fun scoreAll(samples: List<DoubleArray>): DoubleArray =
         DoubleArray(samples.size) { anomalyScore(samples[it]) }
 
+    /** Exports the trained forest so it can be persisted and later [restore]d. */
+    fun export(config: IsolationForestConfig): ForestArtifact =
+        ForestArtifact(
+            dimensions = dimensions,
+            normalizer = normalizer,
+            config = config,
+            trees = trees.map { exportNode(it.root) },
+        )
+
     /** Strict alert rule: anomalous only when `score > threshold`. */
     fun isAnomaly(sample: DoubleArray, threshold: Double): Boolean =
         anomalyScore(sample) > threshold
@@ -65,6 +74,53 @@ class IsolationForest private constructor(
                 IsolationTree.build(samples, subset, config.maxDepth, random)
             }
             return IsolationForest(trees, dims, averagePathLength(effectiveSubsample))
+        }
+
+        /**
+         * Rebuilds a forest from a [ForestArtifact]. The restored instance
+         * produces identical [pathLength]/[anomalyScore] outputs to the
+         * exported one for any input.
+         */
+        fun restore(artifact: ForestArtifact): IsolationForest {
+            require(artifact.dimensions > 0) { "dimensions must be positive" }
+            require(artifact.normalizer.isFinite() && artifact.normalizer >= 0.0) {
+                "normalizer must be a finite non-negative value"
+            }
+            require(artifact.trees.isNotEmpty()) { "artifact must contain at least one tree" }
+            val trees = artifact.trees.map { IsolationTree(restoreNode(it, artifact.dimensions)) }
+            return IsolationForest(trees, artifact.dimensions, artifact.normalizer)
+        }
+
+        private fun exportNode(node: IsolationNode): ArtifactNode = when (node) {
+            is IsolationNode.Internal -> ArtifactNode.Internal(
+                featureIndex = node.featureIndex,
+                splitValue = node.splitValue,
+                left = exportNode(node.left),
+                right = exportNode(node.right),
+                size = node.size,
+            )
+            is IsolationNode.Leaf -> ArtifactNode.Leaf(size = node.size)
+        }
+
+        private fun restoreNode(node: ArtifactNode, dimensions: Int): IsolationNode = when (node) {
+            is ArtifactNode.Internal -> {
+                require(node.featureIndex in 0 until dimensions) {
+                    "featureIndex ${node.featureIndex} out of bounds for $dimensions dimensions"
+                }
+                require(node.splitValue.isFinite()) { "splitValue must be finite" }
+                require(node.size > 0) { "node size must be positive" }
+                IsolationNode.Internal(
+                    featureIndex = node.featureIndex,
+                    splitValue = node.splitValue,
+                    left = restoreNode(node.left, dimensions),
+                    right = restoreNode(node.right, dimensions),
+                    size = node.size,
+                )
+            }
+            is ArtifactNode.Leaf -> {
+                require(node.size > 0) { "leaf size must be positive" }
+                IsolationNode.Leaf(size = node.size)
+            }
         }
     }
 }

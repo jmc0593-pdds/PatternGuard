@@ -24,6 +24,7 @@ import com.patternguard.features.FeatureSchema
 import com.patternguard.ui.StatusViewModel
 import java.time.Instant
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,6 +37,12 @@ class MainActivity : ComponentActivity() {
             val count by model.count.collectAsStateWithLifecycle()
             val now by model.now.collectAsStateWithLifecycle()
             val error by model.error.collectAsStateWithLifecycle()
+            val enrollment by model.enrollmentState.collectAsStateWithLifecycle()
+            val enrolledVectors by model.enrollmentVectorCount.collectAsStateWithLifecycle()
+            val enrollmentElapsed by model.enrollmentElapsed.collectAsStateWithLifecycle()
+            val enrollmentResult by model.enrollmentResult.collectAsStateWithLifecycle()
+            val latestScore by model.latestScore.collectAsStateWithLifecycle()
+            val scope = rememberCoroutineScope()
             var consent by remember { mutableStateOf(false) }
             val start = {
                 container.captureError.value = null
@@ -67,6 +74,27 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         item { Text("Capture: ${session?.state ?: "IDLE"} · Stored vectors: $count") }
+                        item {
+                            EnrollmentSection(
+                                state = enrollment,
+                                vectors = enrolledVectors,
+                                elapsedMillis = enrollmentElapsed,
+                                result = enrollmentResult,
+                                onStart = { model.container.enrollment.startEnrollment() },
+                                onFinish = { early -> scope.launch { model.container.enrollment.finishEnrollment(early) } },
+                                onCancel = { model.container.enrollment.cancelEnrollment() },
+                                onReset = { scope.launch { model.container.enrollment.reset() } },
+                            )
+                        }
+                        if (enrollment == com.patternguard.enrollment.EnrollmentManager.State.ACTIVE) {
+                            item {
+                                latestScore?.let {
+                                    Text("Last window score: ${String.format(Locale.ROOT, "%.4f", it.score)} " +
+                                        "(threshold ${String.format(Locale.ROOT, "%.4f", it.threshold)})" +
+                                        if (it.alert) " — ANOMALOUS" else "")
+                                } ?: Text("No windows scored yet. An anomaly score is not a probability of owner identity.")
+                            }
+                        }
                         error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                         session?.let { active ->
                             item { Text("Accelerometer: ${if (active.accelAvailable) "registered" else "unavailable"} · Gyroscope: ${if (active.gyroAvailable) "registered" else "unavailable"}") }
@@ -93,6 +121,60 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnrollmentSection(
+    state: com.patternguard.enrollment.EnrollmentManager.State,
+    vectors: Long,
+    elapsedMillis: Long,
+    result: com.patternguard.enrollment.EnrollmentManager.Result?,
+    onStart: () -> Unit,
+    onFinish: (early: Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val minVectors = com.patternguard.enrollment.EnrollmentManager.MIN_VECTORS
+    val minMillis = com.patternguard.enrollment.EnrollmentManager.MIN_DURATION_MILLIS
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Owner baseline", style = MaterialTheme.typography.titleLarge)
+        when (state) {
+            com.patternguard.enrollment.EnrollmentManager.State.IDLE -> {
+                Text("Enrollment trains an on-device baseline of how you move the phone. Nothing leaves the device. The score it produces is an anomaly score, not a probability of identity.")
+                Button(onClick = onStart) { Text("Start enrollment") }
+            }
+            com.patternguard.enrollment.EnrollmentManager.State.ENROLLING -> {
+                val hours = elapsedMillis / 3_600_000.0
+                val minHours = minMillis / 3_600_000.0
+                Text("Enrolling: $vectors / $minVectors vectors, ${String.format(Locale.ROOT, "%.1f", hours)} / ${String.format(Locale.ROOT, "%.1f", minHours)} h. Keep the capture running during normal use.")
+                LinearProgressIndicator(
+                    progress = { (vectors.toFloat() / minVectors).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { onFinish(vectors < minVectors || elapsedMillis < minMillis) }) { Text("Finish enrollment") }
+                    OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                }
+                Text("Finishing before the minimums is allowed but may produce a weak baseline.", style = MaterialTheme.typography.bodySmall)
+            }
+            com.patternguard.enrollment.EnrollmentManager.State.CALIBRATING -> {
+                Text("Training baseline and calibrating threshold…")
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            com.patternguard.enrollment.EnrollmentManager.State.ACTIVE -> {
+                result?.let {
+                    Text("Baseline trained on ${it.trainingVectors} vectors, calibrated on ${it.calibrationVectors}. " +
+                        "Threshold ${String.format(Locale.ROOT, "%.4f", it.threshold)} (${com.patternguard.enrollment.EnrollmentManager.OPERATING_POINT})." +
+                        (if (it.lowConfidence) " Low-confidence baseline: consider recalibrating with more data." else ""))
+                }
+                Text("A 5% calibration target does not guarantee 5% false alerts on unseen sessions. Blocking is not enabled; scoring runs in observation mode only.")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onStart) { Text("Recalibrate") }
+                    OutlinedButton(onClick = onReset) { Text("Reset baseline") }
                 }
             }
         }

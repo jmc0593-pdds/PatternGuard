@@ -48,6 +48,18 @@ data class FeatureVectorEntity(
     val persistedAtMillis: Long,
 )
 
+@Entity(tableName = "score_log", indices = [Index(value = ["persistedAtMillis"])])
+data class ScoreLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: String,
+    val windowStartNanos: Long,
+    val windowEndNanos: Long,
+    val score: Double,
+    val threshold: Double,
+    val alert: Boolean,
+    val persistedAtMillis: Long,
+)
+
 class VectorConverters {
     @TypeConverter fun encode(values: List<Double>): String {
         require(values.size == 29 && values.all(Double::isFinite))
@@ -76,6 +88,16 @@ interface CaptureDao {
     @Query("SELECT * FROM feature_vector ORDER BY persistedAtMillis DESC, id DESC LIMIT 1")
     fun observeLatestVector(): Flow<FeatureVectorEntity?>
     @Query("SELECT COUNT(*) FROM feature_vector") fun observeVectorCount(): Flow<Long>
+    @Query("SELECT COUNT(*) FROM feature_vector WHERE persistedAtMillis >= :since")
+    fun observeVectorCountSince(since: Long): Flow<Long>
+    @Query("SELECT * FROM feature_vector WHERE persistedAtMillis >= :since ORDER BY persistedAtMillis, id")
+    suspend fun vectorsSince(since: Long): List<FeatureVectorEntity>
+    @Insert suspend fun insertScore(score: ScoreLogEntity)
+    @Query("SELECT * FROM score_log ORDER BY persistedAtMillis DESC, id DESC LIMIT 1")
+    fun observeLatestScore(): Flow<ScoreLogEntity?>
+    @Query("DELETE FROM score_log") suspend fun deleteAllScores()
+    @Query("DELETE FROM feature_vector") suspend fun deleteAllVectors()
+    @Query("DELETE FROM raw_sensor_event") suspend fun deleteAllRaw()
     @Query("DELETE FROM raw_sensor_event WHERE sessionId = :session AND timestampNanos < :cutoff")
     suspend fun deleteRawBefore(session: String, cutoff: Long)
     @Query("DELETE FROM raw_sensor_event WHERE sessionId != :active AND ingestedAtMillis < :cutoff")
@@ -86,7 +108,24 @@ interface CaptureDao {
     suspend fun deleteOldSessions(active: String, cutoff: Long)
 }
 
-@Database(entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, FeatureVectorEntity::class], version = 1, exportSchema = true)
+val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `score_log` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`sessionId` TEXT NOT NULL, `windowStartNanos` INTEGER NOT NULL, " +
+                "`windowEndNanos` INTEGER NOT NULL, `score` REAL NOT NULL, " +
+                "`threshold` REAL NOT NULL, `alert` INTEGER NOT NULL, " +
+                "`persistedAtMillis` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_score_log_persistedAtMillis` ON `score_log` (`persistedAtMillis`)")
+    }
+}
+
+@Database(
+    entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, FeatureVectorEntity::class, ScoreLogEntity::class],
+    version = 2, exportSchema = true,
+)
 @TypeConverters(VectorConverters::class)
 abstract class PatternGuardDatabase : RoomDatabase() {
     abstract fun captureDao(): CaptureDao
