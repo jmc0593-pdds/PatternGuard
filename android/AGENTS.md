@@ -28,6 +28,7 @@ Repeat with the actual phone serial. Archive results before running on the next 
 
 ## Emulator and physical acceptance
 
+- The only emulator allowed is the AVD named `PatternGuard` (Pixel image, API 36, x86_64, Google APIs). Do not create, launch, or run tests on any other virtual device; if it does not exist, create it with that exact name before testing.
 - Use Emulator Extended Controls > Virtual Sensors > Device Pose to change supported motion inputs. `adb -s <emulator-serial> emu sensor status` lists simulated sensor availability; `emu sensor set acceleration <x>:<y>:<z>` changes supported acceleration inputs. Do not expect every AVD to expose a gyroscope.
 - On a phone, compare stationary and moved-device windows. Check sample counts, registered sources, finite values, start/stop, notification stop action, Activity rotation, backgrounding, permission denial, and persistence after reopen.
 - Missing sensor/touch dimensions remain numeric zero in the canonical 29-value vector but must be labeled not observed. No identity or authentication claims are supported.
