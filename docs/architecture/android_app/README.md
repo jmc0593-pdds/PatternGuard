@@ -11,10 +11,11 @@ Application-level architecture for the implemented Android research prototype. N
 - Validated JSON baseline persistence using `AtomicFile`, lazy loading, and consistent score/threshold snapshots.
 - Per-window `score_log` records while ACTIVE. Scoring errors are shown separately and do not fail an already committed capture window.
 - Retryable enrollment errors and a confirmation dialog before destructive baseline/data reset.
+- Periodic WorkManager retraining over the sliding 30-day vector window (24 h, `BatteryNotLow`), with an owner review for anomalous windows and a user-selectable STRICT/ADAPTIVE eligibility policy. Retraining remains observation-only: it updates the baseline but takes no autonomous action.
 
 ## Not implemented or validated
 
-Touch capture, system-wide accessibility collection, usage statistics, an alert-log screen, anomaly notifications/hysteresis, WorkManager retraining, and boot-start settings are not implemented. There is no blocking, locking, or automatic baseline update. The service notification describes capture, not an anomaly decision.
+Touch capture, system-wide accessibility collection, usage statistics, an alert-log screen, anomaly notifications/hysteresis, and boot-start settings are not implemented. There is no blocking, locking, or autonomous reaction. The service notification describes capture, not an anomaly decision.
 
 The motion-only Android adapter does not reproduce HMOG's complete signal availability: `gesture_density` is not observed and remains zero, and raw Android acceleration includes gravity. Missing dimensions are labeled not observed, not evidence of normal behavior. Recognition quality, controlled handovers, cross-day generalization, and battery/resource cost remain pending independent real-device evaluation.
 
@@ -36,7 +37,8 @@ MainActivity / StatusViewModel
     AppContainer
         MonitoringForegroundService -> MotionSensorSource -> CaptureEngine
         CaptureRepository -> Room motion.db
-        EnrollmentManager -> IsolationForest -> ModelStore
+        EnrollmentManager -> BaselineTrainer -> IsolationForest -> ModelStore
+        RetrainWorker -> RetrainManager -> BaselineTrainer -> ModelStore
         post-commit callback -> Scorer.evaluate -> score_log
 ```
 
@@ -46,9 +48,10 @@ MainActivity / StatusViewModel
 
 | Data | Actual storage |
 |---|---|
-| Raw sensor samples, sessions, feature vectors, scores | Room `motion.db`, schema version 2 |
+| Raw sensor samples, sessions, feature vectors, scores | Room `motion.db`, schema version 3 |
 | Baseline | `filesDir/model/baseline.json` and platform-managed atomic recovery files |
 | Enrollment state and start timestamp | SharedPreferences `enrollment` |
+| Retraining toggles, policy, and last-run status | SharedPreferences `retrain` |
 
 Raw samples have a ten-minute buffer during capture/cleanup; vectors have thirty-day retention. Cleanup also runs at startup, including during enrollment; there is no worker enforcing an exact deletion deadline while the app is stopped. Score history currently has no automatic age-based purge; confirmed reset purges scores, vectors, and raw samples. Session metadata is retained subject to existing session cleanup.
 

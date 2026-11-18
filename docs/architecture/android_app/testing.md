@@ -28,6 +28,7 @@ Archives/build outputs are ignored and local. Identify the latest result by AVD 
 - `EnrollmentLifecycleTest`: isolated in-memory Room, test preferences, temporary model files, and deterministic clocks. Chronological 80/20 fit/calibration, observation score logging/recreation, zero/one/degenerate input, minimum/early completion, cancel/interrupted state recovery, failed write/retry with previous-model preservation, test-only reset (including legacy temporary-file cleanup), capture continuity after scoring errors and corrupt-baseline recovery, cancellation before model publication, and post-commit cancellation propagation.
 - `EnrollmentUiTest`: reset requires explicit confirmation, dismissal keeps data, and busy enrollment disables duplicate finish/cancel actions. Its callbacks do not delete application data.
 - `PipelineInstrumentedTest`: deterministic extraction/Room idempotence/metadata and synthetic vector display in Compose. The UI case uses the test installation's application database and removes only its test-created rows.
+- `RetrainLifecycleTest`: in-memory Room vectors/scores covering normal, unscored, unreviewed-alert, OWNER, INTRUDER, and out-of-window buckets. STRICT quarantine vs. ADAPTIVE inclusion (INTRUDER excluded in both), label updates flipping eligibility, all skip reasons (disabled, no baseline, enrolling, insufficient vectors), artifact swap counts, and persisted status. WorkManager timing is device-specific and not asserted.
 
 ## Commands
 
@@ -45,7 +46,7 @@ adb devices -l
 adb -s emulator-5554 emu avd name
 adb -s emulator-5554 shell getprop sys.boot_completed
 $env:ANDROID_SERIAL = "emulator-5554"
-.\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.patternguard.ModelLifecycleTest,com.patternguard.EnrollmentLifecycleTest,com.patternguard.EnrollmentUiTest,com.patternguard.PipelineInstrumentedTest"
+.\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.patternguard.ModelLifecycleTest,com.patternguard.EnrollmentLifecycleTest,com.patternguard.EnrollmentUiTest,com.patternguard.PipelineInstrumentedTest,com.patternguard.RetrainLifecycleTest"
 .\gradlew.bat :app:archiveConnectedResults
 ```
 
@@ -62,4 +63,4 @@ Connected tests may uninstall the target app during cleanup. Never run them on t
 - [ ] Targeted UI coverage for displayed enrollment-error recovery and actual process-kill/power-loss tests; current recreation tests reconstruct managers/scorers and simulate interrupted state/files.
 - [ ] Durable restoration of the in-memory result summary/low-confidence flags after process recreation, if required for the next pilot.
 
-Touch adapters, Reactor notifications/hysteresis, automatic retraining, and boot-start are deferred, not tested features. A window anomaly score is not identity probability. Synthetic/emulator tests and desktop benchmarks do not validate recognition accuracy, Android resource costs, power-loss durability, or autonomous security enforcement.
+Touch adapters, Reactor notifications/hysteresis, and boot-start are deferred, not tested features. Periodic retraining is implemented and covered by `RetrainLifecycleTest`, but its 24-hour WorkManager timing, battery-constraint behavior, and physical-device costs are not validated. A window anomaly score is not identity probability. Synthetic/emulator tests and desktop benchmarks do not validate recognition accuracy, Android resource costs, power-loss durability, or autonomous security enforcement.

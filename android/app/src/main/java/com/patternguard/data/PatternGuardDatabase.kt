@@ -46,6 +46,8 @@ data class FeatureVectorEntity(
     val sourceLabels: String,
     val diagnostics: String,
     val persistedAtMillis: Long,
+    /** Owner review of an anomalous window: null unreviewed, "OWNER", "INTRUDER". */
+    val ownerLabel: String? = null,
 )
 
 @Entity(tableName = "score_log", indices = [Index(value = ["persistedAtMillis"])])
@@ -90,8 +92,47 @@ interface CaptureDao {
     @Query("SELECT COUNT(*) FROM feature_vector") fun observeVectorCount(): Flow<Long>
     @Query("SELECT COUNT(*) FROM feature_vector WHERE persistedAtMillis >= :since")
     fun observeVectorCountSince(since: Long): Flow<Long>
+    @Query("SELECT COUNT(*) FROM feature_vector WHERE persistedAtMillis >= :since")
+    suspend fun countVectorsSince(since: Long): Long
     @Query("SELECT * FROM feature_vector WHERE persistedAtMillis >= :since ORDER BY persistedAtMillis, id")
     suspend fun vectorsSince(since: Long): List<FeatureVectorEntity>
+
+    /**
+     * Vectors eligible for periodic retraining. Confirmed intruders are always
+     * excluded; when [excludeUnreviewedAlerts] is true, alert windows also need
+     * an explicit OWNER label (unreviewed alerts are quarantined).
+     */
+    @Query(
+        "SELECT v.* FROM feature_vector v LEFT JOIN score_log s " +
+        "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
+        "AND s.windowEndNanos = v.windowEndNanos " +
+        "WHERE v.persistedAtMillis >= :since " +
+        "AND (v.ownerLabel IS NULL OR v.ownerLabel != 'INTRUDER') " +
+        "AND (:excludeUnreviewedAlerts = 0 OR s.id IS NULL OR s.alert = 0 OR v.ownerLabel = 'OWNER') " +
+        "ORDER BY v.persistedAtMillis, v.id"
+    )
+    suspend fun retrainVectors(since: Long, excludeUnreviewedAlerts: Boolean): List<FeatureVectorEntity>
+
+    @Query("UPDATE feature_vector SET ownerLabel = :label WHERE id IN (:ids)")
+    suspend fun labelVectors(ids: List<Long>, label: String)
+
+    /** Vectors scored anomalous and still unreviewed by the owner, newest first. */
+    @Query(
+        "SELECT v.*, s.score AS score FROM feature_vector v INNER JOIN score_log s " +
+        "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
+        "AND s.windowEndNanos = v.windowEndNanos " +
+        "WHERE s.alert = 1 AND v.ownerLabel IS NULL " +
+        "ORDER BY s.persistedAtMillis DESC, s.id DESC LIMIT :limit"
+    )
+    suspend fun unreviewedAnomalies(limit: Int): List<UnreviewedAnomaly>
+
+    @Query(
+        "SELECT COUNT(*) FROM feature_vector v INNER JOIN score_log s " +
+        "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
+        "AND s.windowEndNanos = v.windowEndNanos " +
+        "WHERE s.alert = 1 AND v.ownerLabel IS NULL"
+    )
+    fun observeUnreviewedAnomalyCount(): Flow<Long>
     @Insert suspend fun insertScore(score: ScoreLogEntity)
     @Query("SELECT * FROM score_log ORDER BY persistedAtMillis DESC, id DESC LIMIT 1")
     fun observeLatestScore(): Flow<ScoreLogEntity?>
@@ -108,6 +149,11 @@ interface CaptureDao {
     suspend fun deleteOldSessions(active: String, cutoff: Long)
 }
 
+data class UnreviewedAnomaly(
+    @Embedded val vector: FeatureVectorEntity,
+    val score: Double,
+)
+
 val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
@@ -122,9 +168,15 @@ val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
     }
 }
 
+val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `feature_vector` ADD COLUMN `ownerLabel` TEXT DEFAULT NULL")
+    }
+}
+
 @Database(
     entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, FeatureVectorEntity::class, ScoreLogEntity::class],
-    version = 2, exportSchema = true,
+    version = 3, exportSchema = true,
 )
 @TypeConverters(VectorConverters::class)
 abstract class PatternGuardDatabase : RoomDatabase() {

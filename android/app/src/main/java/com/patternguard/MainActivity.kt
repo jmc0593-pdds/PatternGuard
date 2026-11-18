@@ -44,6 +44,11 @@ class MainActivity : ComponentActivity() {
             val enrollmentError by model.enrollmentError.collectAsStateWithLifecycle()
             val scoringError by model.scoringError.collectAsStateWithLifecycle()
             val enrollmentBusy by model.enrollmentBusy.collectAsStateWithLifecycle()
+            val retrainStatus by model.retrainStatus.collectAsStateWithLifecycle()
+            val pendingAnomalies by model.pendingAnomalies.collectAsStateWithLifecycle()
+            val pendingAnomalyCount by model.pendingAnomalyCount.collectAsStateWithLifecycle()
+            val retrainError by model.retrainError.collectAsStateWithLifecycle()
+            val retrainBusy by model.retrainBusy.collectAsStateWithLifecycle()
             var consent by remember { mutableStateOf(false) }
             val start = {
                 container.captureError.value = null
@@ -96,9 +101,22 @@ class MainActivity : ComponentActivity() {
                                         if (it.alert) " — ANOMALOUS" else "")
                                 } ?: Text("No windows scored yet. An anomaly score is not a probability of owner identity.")
                             }
+                            item {
+                                RetrainSection(
+                                    status = retrainStatus,
+                                    pending = pendingAnomalies,
+                                    pendingCount = pendingAnomalyCount,
+                                    busy = retrainBusy,
+                                    onToggle = model::setRetrainingEnabled,
+                                    onPolicy = model::setRetrainPolicy,
+                                    onRetrainNow = model::retrainNow,
+                                    onLabel = model::labelAnomaly,
+                                )
+                            }
                         }
                         error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                         enrollmentError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                        retrainError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                         scoringError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                         session?.let { active ->
                             item { Text("Accelerometer: ${if (active.accelAvailable) "registered" else "unavailable"} · Gyroscope: ${if (active.gyroAvailable) "registered" else "unavailable"}") }
@@ -125,6 +143,84 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RetrainSection(
+    status: com.patternguard.retrain.RetrainManager.Status,
+    pending: List<com.patternguard.data.UnreviewedAnomaly>,
+    pendingCount: Long,
+    busy: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onPolicy: (com.patternguard.retrain.RetrainManager.Policy) -> Unit,
+    onRetrainNow: () -> Unit,
+    onLabel: (Long, Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Baseline retraining", style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Switch(checked = status.enabled, onCheckedChange = onToggle, enabled = !busy)
+            Text("Periodic retraining (every 24 h, battery not low)", Modifier.padding(start = 8.dp))
+        }
+        if (!status.enabled) {
+            Text("Retraining disabled. The current baseline stays unchanged until re-enabled.")
+        } else {
+            Text(
+                if (status.lastRunAtMillis > 0)
+                    "Last retrain: ${Instant.ofEpochMilli(status.lastRunAtMillis)} · " +
+                        "${status.vectorsUsed} vectors used · ${status.excludedWindows} excluded · " +
+                        "policy ${status.policy.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                else "No retrain has run yet."
+            )
+        }
+        Text("Anomaly policy", style = MaterialTheme.typography.titleSmall)
+        com.patternguard.retrain.RetrainManager.Policy.entries.forEach { policy ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(
+                    selected = status.policy == policy,
+                    onClick = { onPolicy(policy) },
+                    enabled = !busy && status.enabled,
+                )
+                Text(
+                    when (policy) {
+                        com.patternguard.retrain.RetrainManager.Policy.STRICT ->
+                            "Strict — unreviewed anomalous windows stay out of training"
+                        com.patternguard.retrain.RetrainManager.Policy.ADAPTIVE ->
+                            "Adaptive — every non-intruder window trains (drift-friendly)"
+                    },
+                    Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+        Text(
+            "Strict protects the baseline from intruder drift but can freeze it if alerts are ignored. " +
+                "Adaptive follows behavior changes but may absorb an unreviewed intruder. " +
+                "Your review labels are recorded in both modes.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedButton(enabled = !busy && status.enabled, onClick = onRetrainNow) {
+            Text("Retrain now")
+        }
+        status.lastError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (pendingCount > 0) {
+            Text("Anomalous windows pending review: $pendingCount", style = MaterialTheme.typography.titleSmall)
+            Text("Confirm whether these were you. Confirmed windows re-enter training under Strict; \"Not me\" marks them as intruder.", style = MaterialTheme.typography.bodySmall)
+            pending.forEach { anomaly ->
+                Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "${Instant.ofEpochMilli(anomaly.vector.persistedAtMillis)} · " +
+                            "score ${String.format(Locale.ROOT, "%.4f", anomaly.score)}",
+                        Modifier.weight(1f),
+                    )
+                    TextButton(enabled = !busy, onClick = { onLabel(anomaly.vector.id, true) }) { Text("It was me") }
+                    TextButton(enabled = !busy, onClick = { onLabel(anomaly.vector.id, false) }) { Text("Not me") }
                 }
             }
         }

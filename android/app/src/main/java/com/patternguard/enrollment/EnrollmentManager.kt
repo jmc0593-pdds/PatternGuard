@@ -5,8 +5,6 @@ import com.patternguard.data.CaptureRepository
 import com.patternguard.data.ScoreLogEntity
 import com.patternguard.features.FeatureSchema
 import com.patternguard.features.FeatureSet
-import com.patternguard.isolationforest.IsolationForest
-import com.patternguard.isolationforest.IsolationForestConfig
 import com.patternguard.model.ModelArtifact
 import com.patternguard.model.ModelStore
 import com.patternguard.model.Scorer
@@ -82,33 +80,24 @@ class EnrollmentManager(
                 val inputs = vectors.map {
                     FeatureSchema.project(it.values.toDoubleArray(), FeatureSet.MOTION_ONLY)
                 }
-                val splitAt = CalibrationMath.trainSplitIndex(inputs.size)
-                val train = inputs.subList(0, splitAt)
-                val calibration = if (splitAt < inputs.size) inputs.subList(splitAt, inputs.size) else train
-                val config = IsolationForestConfig()
-                val forest = IsolationForest.fit(train, config)
-                val scores = forest.scoreAll(calibration.toList()).sorted()
-                val degenerate = scores.first() == scores.last()
-                // Degenerate calibration scores fall back to that score and flag
-                // low confidence; never invent a percentile.
-                val threshold = CalibrationMath.threshold(scores, CALIBRATION_QUANTILE)
+                val trained = BaselineTrainer.train(inputs, CALIBRATION_QUANTILE)
                 val finishedEarly = early || !minimumsMet(vectors.size.toLong(), nowMillis() - enrollmentStartedAtMillis)
                 val result = Result(
-                    trainingVectors = train.size,
-                    calibrationVectors = calibration.size,
-                    threshold = threshold,
-                    lowConfidence = degenerate || finishedEarly,
+                    trainingVectors = trained.trainingVectors,
+                    calibrationVectors = trained.calibrationVectors,
+                    threshold = trained.threshold,
+                    lowConfidence = trained.degenerateScores || finishedEarly,
                     earlyFinish = finishedEarly,
                 )
                 currentCoroutineContext().ensureActive()
                 modelStore.swap(
                     ModelArtifact(
-                        forest = forest.export(config),
-                        threshold = threshold,
+                        forest = trained.forest.export(trained.config),
+                        threshold = trained.threshold,
                         operatingPoint = OPERATING_POINT,
                         trainedAtIso = Instant.ofEpochMilli(nowMillis()).toString(),
-                        trainingVectors = train.size,
-                        calibrationVectors = calibration.size,
+                        trainingVectors = trained.trainingVectors,
+                        calibrationVectors = trained.calibrationVectors,
                     )
                 )
                 scorer.invalidate()

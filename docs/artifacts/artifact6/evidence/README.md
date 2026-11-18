@@ -37,3 +37,4 @@ Las evidencias son documentales o revisiones de diseño porque PatternGuard toda
 | EV-29 | `EV-29_retraining_review.md` |
 | EV-30 | `EV-30_reaction_policy_review.md` |
 | EV-31 | `EV-31_data_boundary_review.md` |
+| EV-32 | `EV-32_retraining_implementation.md` |

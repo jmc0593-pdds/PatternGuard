@@ -64,6 +64,19 @@ A single logical file `filesDir/model/baseline.json` is written using Android `A
 | Enrollment state and start time | SharedPreferences `enrollment`; result summary is currently in-memory |
 | Feature vectors, raw sensor events, capture sessions, score log | Room (`motion.db`, schema version 2) |
 
+## Periodic retraining
+
+A `PeriodicWorkRequest` (`baseline_retrain`, 24 h interval, `BatteryNotLow` constraint) runs `RetrainWorker`, which delegates to `RetrainManager`. The run queries `feature_vector` rows persisted in the last 30 days (the sliding retrain window, matching vector retention), re-fits the Isolation Forest with the same deterministic split/calibration used by enrollment (`BaselineTrainer`), and replaces the baseline through `ModelStore.swap`. The scorer is invalidated only after a successful swap; a failed run keeps the previous model and records the error in the `retrain` SharedPreferences.
+
+Eligibility depends on the user-selected `RETRAIN_POLICY`:
+
+- `STRICT` (default): a vector trains when it has no `score_log` row, scored non-alert, or its alert was confirmed `OWNER`. Unreviewed alerts are quarantined; confirmed `INTRUDER` vectors are always excluded.
+- `ADAPTIVE`: every non-`INTRUDER` vector trains, accepting drift/contamination risk for adaptability. Unreviewed alerts still train.
+
+Runs skip (successfully, without disturbing the schedule) when retraining is disabled, no baseline exists, enrollment is `ENROLLING`/`CALIBRATING`, or the eligible set has fewer than `ENROLLMENT_MIN_VECTORS` vectors. `RETRAIN_ENABLED` toggles schedule cancellation/re-enqueue; the 30-day vector retention is unchanged when disabled.
+
+The owner reviews pending anomalous windows from the status screen ("It was me" → `OWNER`, "Not me" → `INTRUDER`), persisted as `feature_vector.ownerLabel` (schema v3). Labels take effect on the next run and are recorded under both policies as evaluation ground truth.
+
 ## Replacement and reset
 
 - `ModelStore.swap(artifact)` uses validated atomic persistence. The enrollment caller invalidates `Scorer` only after successful replacement; the next access restores the new immutable snapshot. Store operations are synchronized within the shared `ModelStore` instance.

@@ -48,13 +48,16 @@ Current constants are owned by `extraction.GuardConfig` (30-second windows, two-
 | `ALERT_COOLDOWN_MINUTES` | 10 | Notification rate limit |
 | `MODE` | `OBSERVE` (log + notify only) | Frozen for MVP |
 
-## Retraining (future design; not implemented)
+## Retraining (implemented)
 
 | Constant | Default | Status |
 |---|---|---|
-| `RETRAIN_INTERVAL` | 24 h (periodic, ≥15 min floor) | MVP default |
-| `RETRAIN_CONSTRAINTS` | `BatteryNotLow` | MVP default |
-| `RETRAIN_MIN_VECTORS` | `ENROLLMENT_MIN_VECTORS` | Skip run otherwise |
+| `RETRAIN_INTERVAL` | 24 h (periodic, ≥15 min floor) | Implemented via `PeriodicWorkRequest` |
+| `RETRAIN_CONSTRAINTS` | `BatteryNotLow` | Implemented |
+| `RETRAIN_MIN_VECTORS` | `ENROLLMENT_MIN_VECTORS` | Implemented; run skips below it |
+| `RETRAIN_WINDOW_DAYS` | 30 | Implemented; matches `FEATURE_VECTOR_RETENTION_DAYS` |
+| `RETRAIN_ENABLED` | `true` | User toggle; disabling cancels the periodic work |
+| `RETRAIN_POLICY` | `STRICT` | `STRICT` quarantines unreviewed alert windows; `ADAPTIVE` trains on every non-INTRUDER window. Owner labels (`OWNER`/`INTRUDER` on `feature_vector`) are recorded in both modes; INTRUDER vectors are always excluded |
 
 ## Invariants
 

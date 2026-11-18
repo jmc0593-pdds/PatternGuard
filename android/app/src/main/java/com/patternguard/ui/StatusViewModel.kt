@@ -18,15 +18,68 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
     val enrollmentState = container.enrollment.state
     val enrollmentResult = container.enrollment.result
     val scoringError = container.repository.scoringError
+    val retrainStatus = container.retrain.status
+    val pendingAnomalyCount = container.repository.unreviewedAnomalyCount
+        .stateIn(viewModelScope, sharing, 0L)
+    private val _pendingAnomalies = MutableStateFlow<List<com.patternguard.data.UnreviewedAnomaly>>(emptyList())
+    val pendingAnomalies = _pendingAnomalies.asStateFlow()
+    private val _retrainError = MutableStateFlow<String?>(null)
+    val retrainError = _retrainError.asStateFlow()
     private val _enrollmentError = MutableStateFlow<String?>(null)
     val enrollmentError = _enrollmentError.asStateFlow()
     private val _enrollmentBusy = MutableStateFlow(false)
     val enrollmentBusy = _enrollmentBusy.asStateFlow()
+    private val _retrainBusy = MutableStateFlow(false)
+    val retrainBusy = _retrainBusy.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            try {
+                container.ready.await()
+                _pendingAnomalies.value = container.repository.unreviewedAnomalies()
+            } catch (_: Exception) { }
+        }
+        viewModelScope.launch {
+            // Refresh the bounded review list whenever the pending count changes.
+            pendingAnomalyCount.collect { refreshAnomalies() }
+        }
+    }
+
+    private suspend fun refreshAnomalies() {
+        _pendingAnomalies.value = runCatching { container.repository.unreviewedAnomalies() }
+            .getOrDefault(emptyList())
+    }
 
     fun startEnrollment() = enrollmentAction { container.enrollment.startEnrollment() }
     fun finishEnrollment(early: Boolean) = enrollmentAction { container.enrollment.finishEnrollment(early) }
     fun cancelEnrollment() = enrollmentAction { container.enrollment.cancelEnrollment() }
     fun resetBaseline() = enrollmentAction { container.enrollment.reset() }
+
+    fun labelAnomaly(vectorId: Long, ownerConfirmed: Boolean) = retrainAction {
+        container.retrain.labelAnomaly(vectorId, ownerConfirmed)
+    }
+    fun retrainNow() = retrainAction { container.retrain.retrainNow() }
+    fun setRetrainingEnabled(enabled: Boolean) = retrainAction { container.retrain.setEnabled(enabled) }
+    fun setRetrainPolicy(policy: com.patternguard.retrain.RetrainManager.Policy) =
+        retrainAction { container.retrain.setPolicy(policy) }
+
+    private fun retrainAction(action: suspend () -> Unit) {
+        if (_retrainBusy.value) return
+        _retrainBusy.value = true
+        _retrainError.value = null
+        viewModelScope.launch {
+            try {
+                container.ready.await()
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _retrainError.value = "Baseline retraining operation failed. The previous model remains active."
+            } finally {
+                _retrainBusy.value = false
+            }
+        }
+    }
 
     private fun enrollmentAction(action: suspend () -> Unit) {
         if (_enrollmentBusy.value) return
