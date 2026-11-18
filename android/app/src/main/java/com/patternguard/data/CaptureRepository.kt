@@ -3,6 +3,9 @@ package com.patternguard.data
 import androidx.room.withTransaction
 import com.patternguard.extraction.CaptureStore
 import com.patternguard.extraction.GuardConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
     private val dao = db.captureDao()
@@ -10,6 +13,8 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
     val vectorCount = dao.observeVectorCount()
     val latestSession = dao.observeSession()
     val latestScore = dao.observeLatestScore()
+    private val _scoringError = MutableStateFlow<String?>(null)
+    val scoringError = _scoringError.asStateFlow()
 
     /** Invoked after each window commit with the persisted vector, if any. */
     var onVectorCommitted: (suspend (FeatureVectorEntity) -> Unit)? = null
@@ -51,7 +56,16 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
             }
             dao.saveSession(session)
         }
-        vector?.let { onVectorCommitted?.invoke(it) }
+        if (vector != null) {
+            try {
+                onVectorCommitted?.invoke(vector)
+                _scoringError.value = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _scoringError.value = "Window saved, but model scoring failed. Capture can continue. Retry calibration if this persists."
+            }
+        }
     }
     override suspend fun cleanup(session: CaptureSessionEntity, nowMillis: Long) {
         db.withTransaction {

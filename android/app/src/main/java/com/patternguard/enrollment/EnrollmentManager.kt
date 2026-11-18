@@ -11,6 +11,8 @@ import com.patternguard.model.ModelArtifact
 import com.patternguard.model.ModelStore
 import com.patternguard.model.Scorer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,49 +72,52 @@ class EnrollmentManager(
      * chronological 80% train / 20% calibration split, deterministic
      * IsolationForest.fit, threshold = 95th percentile of calibration scores.
      */
-    suspend fun finishEnrollment(early: Boolean = false): Result = withContext(Dispatchers.Default) {
+    suspend fun finishEnrollment(early: Boolean = false): Result {
         check(_state.value == State.ENROLLING) { "Not enrolling" }
-        _state.value = State.CALIBRATING
+        setState(State.CALIBRATING)
         try {
-            val vectors = repository.vectorsSince(enrollmentStartedAtMillis)
-            require(vectors.isNotEmpty()) { "No vectors collected yet" }
-            val inputs = vectors.map {
-                FeatureSchema.project(it.values.toDoubleArray(), FeatureSet.MOTION_ONLY)
-            }
-            val splitAt = CalibrationMath.trainSplitIndex(inputs.size)
-            val train = inputs.subList(0, splitAt)
-            val calibration = if (splitAt < inputs.size) inputs.subList(splitAt, inputs.size) else train
-            val config = IsolationForestConfig()
-            val forest = IsolationForest.fit(train, config)
-            val scores = forest.scoreAll(calibration.toList()).sorted()
-            val degenerate = scores.first() == scores.last()
-            // Degenerate calibration scores fall back to that score and flag
-            // low confidence; never invent a percentile.
-            val threshold = CalibrationMath.threshold(scores, CALIBRATION_QUANTILE)
-            val result = Result(
-                trainingVectors = train.size,
-                calibrationVectors = calibration.size,
-                threshold = threshold,
-                lowConfidence = degenerate || early,
-                earlyFinish = early,
-            )
-            modelStore.swap(
-                ModelArtifact(
-                    forest = forest.export(config),
-                    threshold = threshold,
-                    operatingPoint = OPERATING_POINT,
-                    trainedAtIso = Instant.ofEpochMilli(nowMillis()).toString(),
+            return withContext(Dispatchers.Default) {
+                val vectors = repository.vectorsSince(enrollmentStartedAtMillis)
+                require(vectors.isNotEmpty()) { "No vectors collected yet" }
+                val inputs = vectors.map {
+                    FeatureSchema.project(it.values.toDoubleArray(), FeatureSet.MOTION_ONLY)
+                }
+                val splitAt = CalibrationMath.trainSplitIndex(inputs.size)
+                val train = inputs.subList(0, splitAt)
+                val calibration = if (splitAt < inputs.size) inputs.subList(splitAt, inputs.size) else train
+                val config = IsolationForestConfig()
+                val forest = IsolationForest.fit(train, config)
+                val scores = forest.scoreAll(calibration.toList()).sorted()
+                val degenerate = scores.first() == scores.last()
+                // Degenerate calibration scores fall back to that score and flag
+                // low confidence; never invent a percentile.
+                val threshold = CalibrationMath.threshold(scores, CALIBRATION_QUANTILE)
+                val finishedEarly = early || !minimumsMet(vectors.size.toLong(), nowMillis() - enrollmentStartedAtMillis)
+                val result = Result(
                     trainingVectors = train.size,
                     calibrationVectors = calibration.size,
+                    threshold = threshold,
+                    lowConfidence = degenerate || finishedEarly,
+                    earlyFinish = finishedEarly,
                 )
-            )
-            scorer.invalidate()
-            setState(State.ACTIVE)
-            _result.value = result
-            result
-        } catch (error: Throwable) {
-            setState(State.ENROLLING)
-            throw error
+                currentCoroutineContext().ensureActive()
+                modelStore.swap(
+                    ModelArtifact(
+                        forest = forest.export(config),
+                        threshold = threshold,
+                        operatingPoint = OPERATING_POINT,
+                        trainedAtIso = Instant.ofEpochMilli(nowMillis()).toString(),
+                        trainingVectors = train.size,
+                        calibrationVectors = calibration.size,
+                    )
+                )
+                scorer.invalidate()
+                setState(State.ACTIVE)
+                _result.value = result
+                result
+            }
+        } finally {
+            if (_state.value == State.CALIBRATING) setState(State.ENROLLING)
         }
     }
 
@@ -123,16 +128,15 @@ class EnrollmentManager(
      */
     suspend fun scoreWindow(entity: com.patternguard.data.FeatureVectorEntity): Boolean {
         if (_state.value != State.ACTIVE) return false
-        val score = scorer.score(entity.values) ?: return false
-        val threshold = scorer.threshold() ?: return false
+        val evaluation = scorer.evaluate(entity.values) ?: return false
         repository.insertScore(
             ScoreLogEntity(
                 sessionId = entity.sessionId,
                 windowStartNanos = entity.windowStartNanos,
                 windowEndNanos = entity.windowEndNanos,
-                score = score,
-                threshold = threshold,
-                alert = score > threshold,
+                score = evaluation.score,
+                threshold = evaluation.threshold,
+                alert = evaluation.alert,
                 persistedAtMillis = nowMillis(),
             )
         )
@@ -141,6 +145,7 @@ class EnrollmentManager(
 
     /** Removes the model and all training data. Irreversible. */
     suspend fun reset() {
+        check(_state.value != State.CALIBRATING) { "Calibration is running" }
         modelStore.reset()
         scorer.invalidate()
         repository.purgeTrainingData()

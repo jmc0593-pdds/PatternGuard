@@ -6,6 +6,8 @@ import com.patternguard.features.FeatureSet
 import com.patternguard.isolationforest.ArtifactNode
 import com.patternguard.isolationforest.ForestArtifact
 import com.patternguard.isolationforest.IsolationForestConfig
+import com.patternguard.isolationforest.IsolationForest
+import java.time.Instant
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,6 +26,25 @@ data class ModelArtifact(
     val trainingVectors: Int,
     val calibrationVectors: Int,
 ) {
+    fun validate() {
+        require(threshold.isFinite() && threshold > 0.0 && threshold <= 1.0) { "Invalid anomaly threshold" }
+        require(operatingPoint == "fpr_05") { "Unsupported operating point" }
+        Instant.parse(trainedAtIso)
+        require(trainingVectors > 0 && calibrationVectors > 0) { "Vector counts must be positive" }
+        require(forest.dimensions == MODEL_INDICES.size) { "Model dimensions mismatch" }
+        require(forest.trees.size == forest.config.numberOfTrees) { "Tree count mismatch" }
+        fun validateNode(node: ArtifactNode, depth: Int) {
+            require(depth <= 256) { "Model tree is too deep" }
+            if (node is ArtifactNode.Internal) {
+                require(node.size.toLong() == node.left.size.toLong() + node.right.size) { "Inconsistent node size" }
+                validateNode(node.left, depth + 1)
+                validateNode(node.right, depth + 1)
+            }
+        }
+        forest.trees.forEach { validateNode(it, 0) }
+        IsolationForest.restore(forest)
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("format_version", FORMAT_VERSION)
         .put("extraction_schema_version", FeatureSchema.VERSION)
@@ -66,6 +87,10 @@ data class ModelArtifact(
             require(input.getString("feature_set") == FEATURE_SET_NAME) { "Unexpected feature_set" }
             val indices = input.getJSONArray("indices").let { a -> IntArray(a.length()) { a.getInt(it) } }
             require(indices.contentEquals(MODEL_INDICES)) { "Model input indices mismatch" }
+            val names = input.getJSONArray("names")
+            require(names.length() == indices.size && indices.indices.all {
+                names.getString(it) == FeatureSchema.names[indices[it]]
+            }) { "Model input names mismatch" }
             val cfg = json.getJSONObject("config")
             val config = IsolationForestConfig(
                 numberOfTrees = cfg.getInt("numberOfTrees"),
@@ -87,7 +112,7 @@ data class ModelArtifact(
                 trainedAtIso = json.getString("trained_at"),
                 trainingVectors = json.getInt("training_vectors"),
                 calibrationVectors = json.getInt("calibration_vectors"),
-            )
+            ).also { it.validate() }
         }
 
         private fun nodeToJson(node: ArtifactNode): JSONObject = when (node) {
@@ -100,17 +125,24 @@ data class ModelArtifact(
             is ArtifactNode.Leaf -> JSONObject().put("leafSize", node.size)
         }
 
-        private fun nodeFromJson(json: JSONObject): ArtifactNode =
-            if (json.has("leafSize")) {
+        private fun nodeFromJson(json: JSONObject, depth: Int = 0): ArtifactNode {
+            require(depth <= 256) { "Model tree is too deep" }
+            return if (json.has("leafSize")) {
+                require(listOf("feature", "split", "left", "right", "size").none(json::has)) { "Ambiguous leaf node" }
                 ArtifactNode.Leaf(size = json.getInt("leafSize"))
             } else {
+                val left = nodeFromJson(json.getJSONObject("left"), depth + 1)
+                val right = nodeFromJson(json.getJSONObject("right"), depth + 1)
+                val size = json.getInt("size")
+                require(size.toLong() == left.size.toLong() + right.size) { "Inconsistent node size" }
                 ArtifactNode.Internal(
                     featureIndex = json.getInt("feature"),
                     splitValue = json.getDouble("split"),
-                    left = nodeFromJson(json.getJSONObject("left")),
-                    right = nodeFromJson(json.getJSONObject("right")),
-                    size = json.getInt("size"),
+                    left = left,
+                    right = right,
+                    size = size,
                 )
             }
+        }
     }
 }

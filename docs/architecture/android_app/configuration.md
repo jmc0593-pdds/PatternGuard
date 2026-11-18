@@ -1,6 +1,6 @@
 # Configuration
 
-All tunables live in one `GuardConfig` object (defaults below), overridable via DataStore for the user-facing subset. **Status** distinguishes frozen contracts from provisional candidates that may still change with evidence.
+Current constants are owned by `extraction.GuardConfig` (30-second windows, two-second grace, raw/vector retention, channel/batch sizing), `ModelArtifact`/`FeatureSchema` (schema and 17-input projection), `EnrollmentManager` (minimums/quantile), and `IsolationForestConfig`. There are no DataStore overrides or settings UI. The tables retain design names for traceability; Reactor, retraining, retention ranges, and gesture-adapter settings below are proposals, not implemented tunables. Model-reliability work does not change existing defaults or promote experimental candidates to validated contracts.
 
 ## Extraction
 
@@ -27,9 +27,9 @@ All tunables live in one `GuardConfig` object (defaults below), overridable via 
 
 | Constant | Default | Range |
 |---|---|---|
-| `ENROLLMENT_MAX_DAYS` | 30 | 7–90 |
-| `RAW_RING_BUFFER_MINUTES` | 10 | 1–30 |
-| `FEATURE_VECTOR_RETENTION_DAYS` | 30 | 7–90 |
+| `ENROLLMENT_MAX_DAYS` (proposal) | 30; no enrollment deadline is enforced | Proposed only |
+| `RAW_RING_BUFFER_MINUTES` | 10; cleanup also runs during enrollment | Fixed in code; proposed range 1–30 is not exposed |
+| `FEATURE_VECTOR_RETENTION_DAYS` | 30 | Fixed in code; proposed range 7–90 is not exposed |
 
 ## Enrollment and threshold
 
@@ -37,10 +37,10 @@ All tunables live in one `GuardConfig` object (defaults below), overridable via 
 |---|---|---|
 | `ENROLLMENT_MIN_VECTORS` | 300 | MVP heuristic |
 | `ENROLLMENT_MIN_DURATION_HOURS` | 4 | MVP heuristic |
-| `CALIBRATION_SPLIT` | last 20% of enrollment vectors | Mirrors Python protocol |
+| `CALIBRATION_SPLIT` | last 20% by persistence time/id | Android chronological split; not Python's balanced session split |
 | `TARGET_FPR` | 0.05 (`fpr_05`) | Provisional operating point |
 
-## Reactor
+## Reactor (future design; not implemented)
 
 | Constant | Default | Status |
 |---|---|---|
@@ -48,7 +48,7 @@ All tunables live in one `GuardConfig` object (defaults below), overridable via 
 | `ALERT_COOLDOWN_MINUTES` | 10 | Notification rate limit |
 | `MODE` | `OBSERVE` (log + notify only) | Frozen for MVP |
 
-## Retraining
+## Retraining (future design; not implemented)
 
 | Constant | Default | Status |
 |---|---|---|

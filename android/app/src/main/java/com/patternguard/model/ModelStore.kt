@@ -1,7 +1,10 @@
 package com.patternguard.model
 
+import android.util.AtomicFile
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * Atomic persistence of the trained baseline model at
@@ -10,27 +13,41 @@ import java.io.File
  */
 class ModelStore(private val directory: File) {
     private val file = File(directory, FILE_NAME)
-    private val tmp = File(directory, "$FILE_NAME.tmp")
+    private val atomic = AtomicFile(file)
+    private val legacyTmp = File(directory, "$FILE_NAME.tmp")
 
+    @Synchronized
     fun load(): ModelArtifact? {
-        if (!file.isFile) return null
-        return ModelArtifact.fromJson(JSONObject(file.readText()))
+        val input = try { atomic.openRead() } catch (error: FileNotFoundException) {
+            if (file.exists() || File(directory, "$FILE_NAME.bak").exists()) throw error
+            return null
+        }
+        return input.use { ModelArtifact.fromJson(JSONObject(it.bufferedReader(Charsets.UTF_8).readText())) }
     }
 
     @Synchronized
     fun swap(artifact: ModelArtifact) {
-        directory.mkdirs()
-        tmp.writeText(artifact.toJson().toString())
-        tmp.outputStream().fd.sync()
-        check(tmp.renameTo(file) || run { file.delete(); tmp.renameTo(file) }) {
-            "Could not move the new model into place"
+        artifact.validate()
+        val bytes = artifact.toJson().toString().toByteArray(Charsets.UTF_8)
+        val output = atomic.startWrite()
+        try {
+            output.write(bytes)
+            output.flush()
+            output.fd.sync()
+            atomic.finishWrite(output)
+        } catch (error: Throwable) {
+            atomic.failWrite(output)
+            throw error
         }
+        if (!file.readBytes().contentEquals(bytes)) throw IOException("Could not publish the new model")
     }
 
     @Synchronized
     fun reset() {
-        tmp.delete()
-        file.delete()
+        atomic.delete()
+        legacyTmp.delete()
+        check(!file.exists() && !legacyTmp.exists() && !File(directory, "$FILE_NAME.bak").exists() &&
+            !File(directory, "$FILE_NAME.new").exists()) { "Could not remove the model" }
     }
 
     companion object {

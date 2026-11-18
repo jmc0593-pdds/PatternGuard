@@ -79,14 +79,16 @@ Both `output/` and HMOG data/caches are Git-ignored. A fresh clone will not cont
 
 ## Bridge to the Kotlin/Android Capstone Phase
 
+Bridge implementation status was reconciled with the current repository after the Android model-reliability verification (results dated 2026-11-18 UTC). The Python experiment results and historical handoff above remain unchanged.
+
 The project description explicitly requires a from-scratch pure Kotlin Isolation Forest. Retain it as the baseline rather than switching algorithms solely because the exploratory result is imperfect.
 
-- [ ] Implement a pure Kotlin/JVM core independently of Android UI/services: subsampling, random splits, stopping conditions, leaf-size path correction, average path length, and anomaly-score normalization.
+- [x] Implement a pure Kotlin/JVM core independently of Android UI/services: subsampling, random splits, stopping conditions, leaf-size path correction, average path length, and anomaly-score normalization. The implementation and artifact restore tests now live in `kotlinAlgorithm/lib`; this completes the engineering bridge, not biometric validation.
 - [ ] Prepare small deterministic Python reference fixtures for fixed trees and inputs. Test model correctness separately from biometric recognition quality. Equal seeds across Kotlin and scikit-learn do not guarantee identical random forests.
-- [ ] Specify score orientation and threshold semantics. An Isolation Forest anomaly score is not directly the probability that the current user is the owner.
-- [ ] Port the extractor with the existing numerical reference cases and explicit feature order. Treat 30 seconds and the 17-input winner as provisional experiment settings, not an approved final schema.
+- [x] Specify score orientation and threshold semantics. Kotlin/Android use an anomaly score in `(0,1]`, higher is more anomalous, with strict `score > threshold`; it is not the probability that the current user is the owner.
+- [x] Port the extractor with the existing numerical reference cases and explicit feature order. `kotlinAlgorithm/featureExtractor` implements the numerical bridge. The 30-second/17-input configuration remains provisional, not an approved final schema; Android source availability still differs from HMOG.
 - [ ] Resolve the signal mismatch before claiming equivalence: HMOG acceleration excludes gravity, whereas the current Android contract includes it. Do not invent a missing gravity component in HMOG.
-- [ ] Build an internal-app observation-mode pilot with local enrollment/calibration and protected storage. Capture what Android actually makes available before expanding to system-wide collection.
+- [x] Build an internal-app observation-mode prototype with local enrollment/calibration and protected storage. Android now implements motion capture, validated atomic model persistence, lazy scoring, and score logs. Synthetic checks on the `PatternGuard` API-36 emulator passed 18 focused instrumented tests; see `docs/architecture/android_app/testing.md` for commands, run identity, and limits. This does not complete physical-device model acceptance or the independent pilot evaluation below.
 - [ ] Collect consented, independent sessions across days/devices and controlled handovers; measure battery, CPU, memory, false alerts per session, and detection delay.
 - [ ] Defer autonomous blocking and unverified automatic profile updates until the complete policy is validated. Preserve a conventional authentication/recovery path.
 

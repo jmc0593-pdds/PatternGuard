@@ -4,7 +4,7 @@ Serialization, versioning, and replacement of the trained Isolation Forest. The 
 
 ## ModelArtifact
 
-A single file `filesDir/model/baseline.json` written **atomically** (write `baseline.json.tmp`, then rename). JSON keeps the format inspectable for a capstone project; a compact binary format is a future optimization.
+A single logical file `filesDir/model/baseline.json` is written using Android `AtomicFile`. `ModelStore.swap` validates and serializes before opening the write, then writes, flushes, and fsyncs the same stream before `finishWrite`; exceptions invoke `failWrite`. `AtomicFile.openRead` handles interrupted-write/legacy-backup recovery. Platform-managed `.new`/`.bak` files are implementation details, not additional baselines. No fallback deletes the previous baseline to force replacement. After finishing, the store checks that the published bytes match the serialized artifact so a platform rename failure cannot be silently treated as successful training. JSON keeps the format inspectable for a capstone project; a compact binary format is a future optimization.
 
 ```jsonc
 {
@@ -20,7 +20,7 @@ A single file `filesDir/model/baseline.json` written **atomically** (write `base
   "normalizer": 7.98,              // c(effectiveSubsampleSize) — average path length
   "trees": [
     {
-      "root": { "feature": 3, "split": 0.412, "left": {…}, "right": {…} }
+      "feature": 3, "split": 0.412, "size": 256, "left": {…}, "right": {…}
       // leaves: { "leafSize": 12 }
     }
   ],
@@ -34,10 +34,12 @@ A single file `filesDir/model/baseline.json` written **atomically** (write `base
 
 ### Serialization contract
 
-- Nodes: `{ "feature": Int, "split": Double, "left": Node, "right": Node }`; leaves: `{ "leafSize": Int }`. A node has either `feature` or `leafSize`, never both.
+- Internal nodes: `{ "feature": Int, "split": Double, "size": Int, "left": Node, "right": Node }`; leaves: `{ "leafSize": Int }`. Tree entries are nodes directly, without a `root` wrapper. A leaf cannot contain internal-node fields. Internal size must equal the sum of its children. JSON tree parsing rejects depths greater than 256.
 - All doubles serialized with full precision; NaN/Infinity never emitted (the extractor already rejects non-finite inputs).
 - `normalizer` is stored explicitly so deserialization needs no training-set knowledge.
-- Deserialization reconstructs an `IsolationForest` equivalent to the trained one: identical `pathLength`/`anomalyScore` outputs for any input. A round-trip unit test must verify score equality on fixed inputs.
+- Metadata validation requires positive train/calibration counts, a parseable ISO instant, operating point `fpr_05`, and a finite threshold in `(0,1]`. Forest dimensions must equal the projection length; tree count must match configuration. Forest restoration rejects invalid indices, split values, normalizer, and node sizes.
+- Deserialization reconstructs an equivalent `IsolationForest`. Existing JVM tests cover object export/restore path-length and score equality; `ModelLifecycleTest` covers JSON/disk score equality, malformed artifacts, strict threshold boundaries, invalidation, replacement, and recovery.
+- Missing baseline files return null. Corrupt/incompatible files throw a recoverable error and are preserved for explicit user action. Existing valid version-1 artifacts remain supported; the former truncation bug may have produced empty files, which require recalibration rather than invented recovery data.
 
 ## Versioning and compatibility
 
@@ -46,7 +48,7 @@ A single file `filesDir/model/baseline.json` written **atomically** (write `base
 | `format_version` | Reject file if major version unsupported |
 | `extraction_schema_version` | Must equal the app's schema version; mismatch ⇒ refuse to load, prompt recalibration |
 | `window_ms` | Must equal `WINDOW_MS`; vectors from different durations are not interchangeable |
-| `model_input.indices` | Must equal the configured projection; the scorer validates length = 17 |
+| `model_input` | Feature set, indices, and ordered names must match the configured 17-input projection |
 
 ## Score and threshold semantics
 
@@ -59,11 +61,12 @@ A single file `filesDir/model/baseline.json` written **atomically** (write `base
 | Data | Location |
 |---|---|
 | Serialized model | `filesDir/model/baseline.json` (internal storage, app-private) |
-| Enrollment state, config, threshold display | DataStore preferences |
-| Feature vectors, raw events, alert log | Room (`patternguard.db`) |
+| Enrollment state and start time | SharedPreferences `enrollment`; result summary is currently in-memory |
+| Feature vectors, raw sensor events, capture sessions, score log | Room (`motion.db`, schema version 2) |
 
 ## Replacement and reset
 
-- `ModelStore.swap(artifact)`: serialize to temp file, fsync, rename; the `Scorer` swaps its in-memory reference under a lock. A failed write leaves the old model intact.
-- `ModelStore.reset()`: delete file + in-memory reference; callers also purge Room rows (see `retention_policy.md` user-control rule).
-- The service loads the model lazily on first scoring need after start.
+- `ModelStore.swap(artifact)` uses validated atomic persistence. The enrollment caller invalidates `Scorer` only after successful replacement; the next access restores the new immutable snapshot. Store operations are synchronized within the shared `ModelStore` instance.
+- `Scorer.evaluate` returns score and threshold from the same baseline generation. Score, anomaly, threshold, and artifact accessors all trigger lazy loading; missing files return null and failed loads remain retryable.
+- `EnrollmentManager.reset()` invokes store deletion, scorer invalidation, and Room raw/vector/score purge only after explicit UI confirmation. Atomic side files and the legacy `baseline.json.tmp` file are also removed on confirmed reset. Session metadata remains. File deletion and Room purge are not one transaction; reset failures are surfaced for retry.
+- Synthetic emulator tests verify deterministic correctness and recovery scenarios, not power-loss durability, identity recognition, or real-device resource costs. See [`testing.md`](testing.md) for executed checks.

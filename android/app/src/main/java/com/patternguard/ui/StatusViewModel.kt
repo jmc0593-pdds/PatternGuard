@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.patternguard.AppContainer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -16,6 +17,34 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
     val error = container.captureError.asStateFlow()
     val enrollmentState = container.enrollment.state
     val enrollmentResult = container.enrollment.result
+    val scoringError = container.repository.scoringError
+    private val _enrollmentError = MutableStateFlow<String?>(null)
+    val enrollmentError = _enrollmentError.asStateFlow()
+    private val _enrollmentBusy = MutableStateFlow(false)
+    val enrollmentBusy = _enrollmentBusy.asStateFlow()
+
+    fun startEnrollment() = enrollmentAction { container.enrollment.startEnrollment() }
+    fun finishEnrollment(early: Boolean) = enrollmentAction { container.enrollment.finishEnrollment(early) }
+    fun cancelEnrollment() = enrollmentAction { container.enrollment.cancelEnrollment() }
+    fun resetBaseline() = enrollmentAction { container.enrollment.reset() }
+
+    private fun enrollmentAction(action: suspend () -> Unit) {
+        if (_enrollmentBusy.value) return
+        _enrollmentBusy.value = true
+        _enrollmentError.value = null
+        viewModelScope.launch {
+            try {
+                container.ready.await()
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _enrollmentError.value = "Baseline operation failed. Check the current state and retry. Capture data was not reset unless a reset was confirmed."
+            } finally {
+                _enrollmentBusy.value = false
+            }
+        }
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val enrollmentVectorCount = container.enrollment.state

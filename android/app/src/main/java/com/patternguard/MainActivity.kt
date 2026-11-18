@@ -24,7 +24,6 @@ import com.patternguard.features.FeatureSchema
 import com.patternguard.ui.StatusViewModel
 import java.time.Instant
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +41,9 @@ class MainActivity : ComponentActivity() {
             val enrollmentElapsed by model.enrollmentElapsed.collectAsStateWithLifecycle()
             val enrollmentResult by model.enrollmentResult.collectAsStateWithLifecycle()
             val latestScore by model.latestScore.collectAsStateWithLifecycle()
-            val scope = rememberCoroutineScope()
+            val enrollmentError by model.enrollmentError.collectAsStateWithLifecycle()
+            val scoringError by model.scoringError.collectAsStateWithLifecycle()
+            val enrollmentBusy by model.enrollmentBusy.collectAsStateWithLifecycle()
             var consent by remember { mutableStateOf(false) }
             val start = {
                 container.captureError.value = null
@@ -80,10 +81,11 @@ class MainActivity : ComponentActivity() {
                                 vectors = enrolledVectors,
                                 elapsedMillis = enrollmentElapsed,
                                 result = enrollmentResult,
-                                onStart = { model.container.enrollment.startEnrollment() },
-                                onFinish = { early -> scope.launch { model.container.enrollment.finishEnrollment(early) } },
-                                onCancel = { model.container.enrollment.cancelEnrollment() },
-                                onReset = { scope.launch { model.container.enrollment.reset() } },
+                                busy = enrollmentBusy,
+                                onStart = model::startEnrollment,
+                                onFinish = model::finishEnrollment,
+                                onCancel = model::cancelEnrollment,
+                                onReset = model::resetBaseline,
                             )
                         }
                         if (enrollment == com.patternguard.enrollment.EnrollmentManager.State.ACTIVE) {
@@ -96,6 +98,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                        enrollmentError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                        scoringError?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                         session?.let { active ->
                             item { Text("Accelerometer: ${if (active.accelAvailable) "registered" else "unavailable"} · Gyroscope: ${if (active.gyroAvailable) "registered" else "unavailable"}") }
                             item { Text("Accepted: ${active.samples} · Initial partial: ${active.partialSamples} · Late: ${active.lateSamples} · Invalid: ${active.invalidSamples} · Dropped: ${active.droppedSamples}") }
@@ -128,16 +132,27 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun EnrollmentSection(
+internal fun EnrollmentSection(
     state: com.patternguard.enrollment.EnrollmentManager.State,
     vectors: Long,
     elapsedMillis: Long,
     result: com.patternguard.enrollment.EnrollmentManager.Result?,
+    busy: Boolean,
     onStart: () -> Unit,
     onFinish: (early: Boolean) -> Unit,
     onCancel: () -> Unit,
     onReset: () -> Unit,
 ) {
+    var confirmReset by remember { mutableStateOf(false) }
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text("Reset baseline?") },
+        text = { Text("This permanently removes the baseline, captured vectors, raw samples, and score history. This cannot be undone.") },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = { confirmReset = false; onReset() }) { Text("Delete baseline and data") }
+        },
+        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Keep data") } },
+    )
     val minVectors = com.patternguard.enrollment.EnrollmentManager.MIN_VECTORS
     val minMillis = com.patternguard.enrollment.EnrollmentManager.MIN_DURATION_MILLIS
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +160,7 @@ private fun EnrollmentSection(
         when (state) {
             com.patternguard.enrollment.EnrollmentManager.State.IDLE -> {
                 Text("Enrollment trains an on-device baseline of how you move the phone. Nothing leaves the device. The score it produces is an anomaly score, not a probability of identity.")
-                Button(onClick = onStart) { Text("Start enrollment") }
+                Button(enabled = !busy, onClick = onStart) { Text("Start enrollment") }
             }
             com.patternguard.enrollment.EnrollmentManager.State.ENROLLING -> {
                 val hours = elapsedMillis / 3_600_000.0
@@ -156,8 +171,8 @@ private fun EnrollmentSection(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { onFinish(vectors < minVectors || elapsedMillis < minMillis) }) { Text("Finish enrollment") }
-                    OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                    Button(enabled = !busy && vectors > 0, onClick = { onFinish(vectors < minVectors || elapsedMillis < minMillis) }) { Text("Finish enrollment") }
+                    OutlinedButton(enabled = !busy, onClick = onCancel) { Text("Cancel") }
                 }
                 Text("Finishing before the minimums is allowed but may produce a weak baseline.", style = MaterialTheme.typography.bodySmall)
             }
@@ -173,8 +188,8 @@ private fun EnrollmentSection(
                 }
                 Text("A 5% calibration target does not guarantee 5% false alerts on unseen sessions. Blocking is not enabled; scoring runs in observation mode only.")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onStart) { Text("Recalibrate") }
-                    OutlinedButton(onClick = onReset) { Text("Reset baseline") }
+                    OutlinedButton(enabled = !busy, onClick = onStart) { Text("Recalibrate") }
+                    OutlinedButton(enabled = !busy, onClick = { confirmReset = true }) { Text("Reset baseline") }
                 }
             }
         }

@@ -1,89 +1,67 @@
 # Android App — PatternGuard
 
-This folder specifies the **application-level architecture** of the PatternGuard Android app. The signal/feature domain is already specified in [`../feature_extractor`](../feature_extractor/README.md) and [`../window_statistics`](../window_statistics/README.md); the Isolation Forest and the numerical feature extractor already exist as pure Kotlin/JVM modules under [`kotlinAlgorithm/`](../../../kotlinAlgorithm/AGENTS.md). These documents define how those pieces are assembled into a running app.
+Application-level architecture for the implemented Android research prototype. Numerical contracts live in [`../feature_extractor`](../feature_extractor/README.md), [`../window_statistics`](../window_statistics/README.md), and the pure Kotlin/JVM modules under `kotlinAlgorithm/`. This documentation distinguishes implemented behavior from deferred design proposals.
 
-## Scope
+## Current implementation
 
-**MVP — internal observation mode only.**
+- User-started accelerometer and gyroscope capture in `MonitoringForegroundService`, with a persistent notification and Stop action.
+- Session-scoped, complete 30-second windows; Room raw-sample buffering, vector persistence, and transactional checkpoint advancement.
+- A Compose status page with sensor/sample diagnostics, consent, enrollment, and observation-mode score display.
+- Owner enrollment, chronological 80/20 training/calibration, deterministic Kotlin Isolation Forest, and owner-calibrated threshold.
+- Validated JSON baseline persistence using `AtomicFile`, lazy loading, and consistent score/threshold snapshots.
+- Per-window `score_log` records while ACTIVE. Scoring errors are shown separately and do not fail an already committed capture window.
+- Retryable enrollment errors and a confirmation dialog before destructive baseline/data reset.
 
-Included:
+## Not implemented or validated
 
-- Continuous accelerometer + gyroscope capture inside a `ForegroundService`.
-- Touch capture **inside the app's own screens** only (`dispatchTouchEvent`), which is sufficient to exercise the full capture → extraction → scoring loop.
-- Room buffer for raw events and feature vectors.
-- Enrollment/calibration flow producing an owner baseline and a calibrated threshold.
-- On-device Isolation Forest scoring per completed window.
-- Reactor in **observation mode**: persistent logging + notification only. No locking, no blocking.
-- Periodic retraining via WorkManager over the sliding vector window.
+Touch capture, system-wide accessibility collection, usage statistics, an alert-log screen, anomaly notifications/hysteresis, WorkManager retraining, and boot-start settings are not implemented. There is no blocking, locking, or automatic baseline update. The service notification describes capture, not an anomaly decision.
 
-Explicitly excluded (future work, not covered by these documents):
+The motion-only Android adapter does not reproduce HMOG's complete signal availability: `gesture_density` is not observed and remains zero, and raw Android acceleration includes gravity. Missing dimensions are labeled not observed, not evidence of normal behavior. Recognition quality, controlled handovers, cross-day generalization, and battery/resource cost remain pending independent real-device evaluation.
 
-- System-wide capture via `AccessibilityService`.
-- `UsageStatsManager` session/app features.
-- Custom IME typing dynamics.
-- Automatic device lock or any enforcement action.
-- Unverified automatic profile/baseline updates.
+## Provisional implementation settings
 
-## Implementation default (provisional candidate)
-
-The experimental winner from the HMOG validation run (`prototype/output/validation_v2_full_20261103/model_contract.json`) is adopted as the implementation candidate:
-
-| Setting | Value | Status |
+| Setting | Current value | Status |
 |---|---|---|
-| Window duration | **30,000 ms**, non-overlapping | Provisional candidate, not frozen |
-| Model input | **17 features** — extraction indices 12–28 (`acc_*`, `gyro_*`, `gesture_density`) | Provisional candidate |
-| Extraction schema | 29-dimension vector, `schema_version 1.1.0` | Candidate |
-| Threshold operating point | `fpr_05` (5% target owner FPR) | Provisional |
+| Window | 30,000 ms, non-overlapping | Experimental candidate |
+| Model projection | 17 inputs, extraction indices 12–28 | Experimental candidate |
+| Extraction schema | 29 values, version 1.1.0 | Candidate contract |
+| Operating point | `fpr_05`, strict `score > threshold` | Calibration target, not a deployment guarantee |
 
-The extractor still produces the full 29-dimension vector; the model consumes the 17-element projection defined in [`configuration.md`](configuration.md). Touch statistics remain in the vector for future reselection and diagnostics.
+The Python HMOG selection motivated these settings; it does not validate Android recognition performance. No schema, projection, duration, or retention changes are part of the model-reliability work.
 
-## Layered architecture
+## Runtime wiring
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│ UI (Jetpack Compose, MVVM + StateFlow)                       │
-│  EnrollmentScreen · StatusScreen · AlertLogScreen            │
-└───────────────────────────┬──────────────────────────────────┘
-                            │ state / commands
-┌───────────────────────────▼──────────────────────────────────┐
-│ Services & workers                                           │
-│  MonitoringForegroundService (sensors + extraction loop)     │
-│  RetrainWorker (WorkManager, periodic)                       │
-│  BootReceiver (optional service restart)                     │
-└───────────────────────────┬──────────────────────────────────┘
-                            │
-┌───────────────────────────▼──────────────────────────────────┐
-│ Domain (shared pure-Kotlin code)                             │
-│  features.WindowFeatureExtractor  (kotlinAlgorithm)          │
-│  isolationforest.IsolationForest  (kotlinAlgorithm)          │
-│  EnrollmentManager · Scorer · Reactor (app)                  │
-└───────────────────────────┬──────────────────────────────────┘
-                            │
-┌───────────────────────────▼──────────────────────────────────┐
-│ Data                                                         │
-│  Room: raw_touch_event, raw_sensor_event, feature_vector,    │
-│        alert_log                                             │
-│  Model store: serialized forest + metadata (filesDir)        │
-│  Settings: DataStore (enrollment state, thresholds, config)  │
-└──────────────────────────────────────────────────────────────┘
+```text
+MainActivity / StatusViewModel
+    AppContainer
+        MonitoringForegroundService -> MotionSensorSource -> CaptureEngine
+        CaptureRepository -> Room motion.db
+        EnrollmentManager -> IsolationForest -> ModelStore
+        post-commit callback -> Scorer.evaluate -> score_log
 ```
 
-## Documents
+`CaptureRepository` commits each vector/checkpoint before invoking the scoring callback. Ordinary callback errors update a separate `scoringError` StateFlow; cancellation still propagates. Enrollment actions run through `StatusViewModel`, which serializes UI submissions and exposes errors/busy state. All data remains local; no network permission is added.
 
-| File | Content |
+## Storage and retention
+
+| Data | Actual storage |
 |---|---|
-| [`project_setup.md`](project_setup.md) | Gradle structure, package layout, how the app consumes `kotlinAlgorithm/` |
-| [`components.md`](components.md) | ForegroundService, extraction loop, RetrainWorker, Reactor, EnrollmentManager |
-| [`enrollment.md`](enrollment.md) | Enrollment flow, minimum-data criteria, on-device threshold calibration |
-| [`model_lifecycle.md`](model_lifecycle.md) | Model serialization, versioning, threshold semantics, storage |
-| [`permissions_manifest.md`](permissions_manifest.md) | Manifest declarations and per-permission justification |
-| [`configuration.md`](configuration.md) | Centralized constants and provisional-vs-frozen status |
-| [`testing.md`](testing.md) | Verification strategy and acceptance checklist |
+| Raw sensor samples, sessions, feature vectors, scores | Room `motion.db`, schema version 2 |
+| Baseline | `filesDir/model/baseline.json` and platform-managed atomic recovery files |
+| Enrollment state and start timestamp | SharedPreferences `enrollment` |
 
-## Design rules carried over from existing specs
+Raw samples have a ten-minute buffer during capture/cleanup; vectors have thirty-day retention. Cleanup also runs at startup, including during enrollment; there is no worker enforcing an exact deletion deadline while the app is stopped. Score history currently has no automatic age-based purge; confirmed reset purges scores, vectors, and raw samples. Session metadata is retained subject to existing session cleanup.
 
-- Timestamps are `Long` nanoseconds from `SystemClock.elapsedRealtimeNanos()`, scoped by a capture-session identity; events are never mixed across sessions (see `window_statistics/windowing.md` and `kotlinAlgorithm/AGENTS.md`).
-- Events must be delivered chronologically; the extraction watermark only advances after all earlier events have arrived; late arrivals are rejected.
-- A session uses either raw touch detection or preclassified gestures per gesture, never both.
-- The anomaly score is **not** a probability of owner identity (see [`model_lifecycle.md`](model_lifecycle.md)).
-- All data stays on-device; nothing leaves the phone.
+## Documents and verification
+
+| Document | Content |
+|---|---|
+| [`project_setup.md`](project_setup.md) | Build layout and tooling, with deferred design identified |
+| [`components.md`](components.md) | Actual runtime components and future policy boundaries |
+| [`enrollment.md`](enrollment.md) | State transitions, calibration, errors, and limitations |
+| [`model_lifecycle.md`](model_lifecycle.md) | Serialization, validation, atomic storage, scoring |
+| [`permissions_manifest.md`](permissions_manifest.md) | Permissions and future distribution considerations |
+| [`configuration.md`](configuration.md) | Actual constant ownership versus proposed tunables |
+| [`testing.md`](testing.md) | Executed checks, commands, and pending acceptance work |
+
+Synthetic emulator tests verify implementation behavior, not identity accuracy. See `testing.md` for the latest executed checks. Do not install, reset, or run connected tests on a phone containing an ongoing collection without separate explicit approval.

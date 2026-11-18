@@ -1,108 +1,53 @@
 # Components
 
-Runtime components of the MVP and their contracts. Numerical behavior is owned by [`../window_statistics`](../window_statistics/README.md) and the `kotlinAlgorithm` modules; this document covers Android wiring.
+Current Android runtime wiring; numerical behavior is owned by the `kotlinAlgorithm` modules. Deferred policies below are not implemented features.
 
-## MonitoringForegroundService
+## MonitoringForegroundService and MotionSensorSource
 
-Long-running service that owns all continuous capture and the extraction loop.
+- A user-started `specialUse` foreground service owns motion listeners, buffering, extraction, and a persistent capture notification with Stop action.
+- `START_STICKY` allows Android-controlled process recovery with a new session; it does not guarantee restart after force-stop or reboot. No boot receiver is implemented.
+- `TYPE_ACCELEROMETER` and `TYPE_GYROSCOPE` use `SENSOR_DELAY_GAME`. Callbacks copy values and preserve `SensorEvent.timestamp` nanoseconds.
+- A bounded channel (4096 samples), batches of 256, and serialized processing avoid blocking sensor callbacks. Dropped/late/invalid/initial-partial samples are counted.
+- Session identity combines wall-clock milliseconds, monotonic start nanoseconds, and a UUID. Sessions never mix.
+- No wake lock is held. Screen-off delivery and batching are device-specific; nominal sampling is not a measured delivery guarantee.
+- Touch is not collected. The reusable extractor supports touch, but there is no Android touch adapter in the current app.
 
-| Aspect | Spec |
-|---|---|
-| Type | `foregroundServiceType="specialUse"` (sensor monitoring does not fit the standard health/media types; justification string required in manifest, see [`permissions_manifest.md`](permissions_manifest.md)) |
-| Start | Explicitly by the user from the UI (and optionally via `BootReceiver` if monitoring was active before reboot) |
-| Stop | User stop action from notification or UI; service also stops itself when monitoring is disabled |
-| `onStartCommand` | `START_STICKY` — restart after process death; a new capture session starts on restart |
-| Notification | Persistent low-importance notification while running, with a stop action |
-| Wake behavior | No wake lock by default; sensors use `SensorManager` batching (`maxReportLatencyUs`) to reduce wakeups |
+## CaptureEngine and CaptureRepository
 
-### Sensor capture
+1. Persist a session and raw samples through Room.
+2. Process complete session-scoped 30-second grid windows after a two-second finalization grace. Initial partial windows are excluded.
+3. Extract chronologically with a fresh stateless `WindowFeatureExtractor` for each completed window.
+4. Persist the canonical 29-value vector, metadata, and checkpoint transactionally. Empty-source windows advance the checkpoint without a vector. Vector values use a validated comma-separated converter, not JSON.
+5. Invoke the post-commit callback after the transaction. `EnrollmentManager.scoreWindow` evaluates only in ACTIVE state.
+6. Run existing cleanup: ten-minute raw buffer, thirty-day vectors/session cleanup, also during enrollment and at startup. There is no stopped-process deletion worker or score-log age purge.
 
-- Registers `SensorEventListener` for `Sensor.TYPE_ACCELEROMETER` and `Sensor.TYPE_GYROSCOPE`.
-- Sampling: `SENSOR_DELAY_GAME` (≈50 Hz nominal) as the default; make the delay a configuration constant because it is the main battery lever.
-- Each callback maps to `RawSensorEvent(sessionId, timestampNanos = event.timestamp, kind, x, y, z)` inserted into Room. Callbacks must never block; insertion is dispatched to a single-threaded executor/coroutine.
-- `event.timestamp` is already on the `elapsedRealtimeNanos` clock on all supported devices; do not substitute wall-clock time.
+Unique session/window keys make repeated vector persistence idempotent. Sensor/extraction/storage failures still follow the service retry/failure policy. Ordinary post-commit scoring/logging exceptions are isolated in `CaptureRepository.scoringError`, leaving the vector/checkpoint committed and allowing capture to proceed. The next successful callback clears this transient error. Cancellation propagates rather than being reported as a scoring error. Score logging is not exactly-once under arbitrary replay and is not a security enforcement mechanism.
 
-### Capture session identity
+## ModelStore, ModelArtifact, and Scorer
 
-`SessionId` = `"<bootEpochMillis>-<serviceStartNanos>"`. Generated at service start. All raw events, gestures, windows and vectors inherit it; `WindowFeatureExtractor` enforces that sessions are never mixed.
+`ModelStore` validates the artifact, serializes before writing, and uses Android `AtomicFile` for replacement and recovery. The same output stream is written, flushed, explicitly synced, and finished; failed writes use `failWrite`. Loads/writes/resets are synchronized within the shared store instance. Corrupt/incompatible baselines are reported, not silently removed. See [`model_lifecycle.md`](model_lifecycle.md).
 
-### Touch capture (MVP)
+`Scorer` loads lazily for evaluation and metadata access, returning null when no baseline exists. `evaluate(vector29)` projects to 17 inputs and returns score, threshold, and strict anomaly flag from one immutable baseline snapshot. `invalidate()` clears the cache after successful training/reset. Enrollment uses this combined evaluation for score logs, avoiding a threshold read from a different model generation.
 
-Touch is captured only while the user interacts with PatternGuard's own screens, via `dispatchTouchEvent` on the root activity (or a Compose-level wrapper that forwards `MotionEvent`s). Each event maps to `RawTouchEvent(sessionId, timestampNanos = event.eventTime * 1_000_000, action, x, y, pressure, size, pointerId)`. This limitation is deliberate: it exercises the full pipeline during enrollment/demo without `AccessibilityService`.
+## EnrollmentManager and UI
 
-## ExtractionLoop
+State is stored in SharedPreferences `enrollment`:
 
-Coroutine inside the service's `SupervisorJob` scope on `Dispatchers.Default`.
-
-```
-while (isActive) {
-    val window = planner.nextWindow()
-    delay(max(0, window.endMs - SystemClock.elapsedRealtime()))
-    runExtraction(window)
-}
+```text
+IDLE -> ENROLLING -> CALIBRATING -> ACTIVE
+           ^              |
+           +--- failure --+
 ```
 
-Steps per completed window (mirrors `../feature_extractor/pipeline.md`):
+- Start is allowed from IDLE or ACTIVE; recalibration leaves the old stored model intact until replacement succeeds.
+- Cancel from ENROLLING returns to ACTIVE if a valid previous model exists, otherwise IDLE. An unreadable previous model surfaces a retryable error.
+- Finish persists CALIBRATING before dispatching training. Failure/cancellation returns an unfinished calibration to ENROLLING; loading a persisted CALIBRATING state also resumes ENROLLING.
+- Training uses the first 80% of chronologically retrieved enrollment vectors, and calibration the last 20%. One-vector enrollment deliberately reuses training data and is low confidence.
+- Successful replacement invalidates the scorer and activates observation scoring. No automatic profile updates occur.
+- Reset is disallowed during calibration. After explicit UI confirmation it removes the baseline and purges vectors/raw samples/score history; session rows are not purged by this operation. File and Room deletion are not one cross-resource transaction; partial reset failures are reported for retry.
 
-1. Read `RawSensorEvent` and `RawTouchEvent` rows in `[lookbackStart, windowEnd)` for the current `SessionId` (`lookbackStart` bounded by the ring buffer so cross-boundary gestures resolve).
-2. Feed events in chronological order to a `WindowFeatureExtractor` instance scoped to the session (`WindowConfig(durationNanos = 30_000_000_000L)`).
-3. Advance the completion watermark to `windowEnd`; collect `ExtractionResult`.
-4. For each emitted `FeatureVector` (29 dims): insert a `feature_vector` Room row (values JSON, `sourceLabels` from `WindowMetadata`, window bounds, session id, ingestion time).
-5. If enrollment is **not** active: project the vector to the 17 model inputs and hand it to the `Scorer`; pass each score to the `Reactor`.
-6. Cleanup per [`retention_policy.md`](../feature_extractor/retention_policy.md): delete raw rows older than `windowEnd - RAW_RING_BUFFER` when not enrolling; delete vectors older than `FEATURE_VECTOR_RETENTION_DAYS`. Cleanup runs in the same Room transaction as vector insertion where possible.
+`StatusViewModel` owns enrollment jobs, busy state, and recoverable error text. UI submissions are serialized; finish is disabled with no vectors. Compose shows enrollment/scoring errors separately from capture errors. The reset dialog supports keeping data without invoking reset.
 
-Failure rule: if extraction throws, raw rows remain; the next iteration retries. Duplicate windows are prevented by the unique `(sessionId, windowStart, windowEnd)` index (UPSERT semantics).
+## Deferred components
 
-## Scorer
-
-Thin wrapper holding the currently loaded `ModelArtifact` (see [`model_lifecycle.md`](model_lifecycle.md)).
-
-- `project(vector: DoubleArray): DoubleArray` — selects the 17 indices defined in configuration.
-- `score(vector): Double` — `forest.anomalyScore(project(vector))`, in `(0,1]`, higher = more anomalous.
-- Emits `null` (no score) when no baseline model exists yet.
-- The active model reference is swapped atomically when retraining completes; scoring always uses a consistent immutable snapshot.
-
-## Reactor (observation mode)
-
-Converts per-window scores into at most one user-facing signal, with hysteresis to avoid alert spam:
-
-| Element | Spec |
-|---|---|
-| Input | anomaly score + `WindowMetadata` (source availability) |
-| Threshold | calibrated during enrollment (`fpr_05` operating point) |
-| Alert rule | fire only after `CONSECUTIVE_ANOMALY_WINDOWS` (default 2) consecutive windows with `score > threshold`; reset the counter on any normal or missing-source window |
-| Missing sources | a window whose metadata lacks the motion source never contributes to the anomaly streak (per the quality policy — missing is not measured normal) |
-| Actions | (1) insert `alert_log` Room row (score, threshold, window bounds, session, metadata summary — **no raw coordinates**); (2) high-importance notification "Unusual usage pattern detected" with a deep link to `AlertLogScreen` |
-| Cooldown | minimum `ALERT_COOLDOWN` between notifications (default 10 min); log rows are written regardless |
-| Hard exclusions | no lock, no blocking, no auto-recalibration on alert |
-
-## RetrainWorker
-
-`PeriodicWorkRequest` (minimum interval 15 min; default daily).
-
-- Constraints: `BatteryNotLow`; optionally `DeviceIdle`/charging — default: battery not low only.
-- Input: `feature_vector` rows with `windowEnd` within `FEATURE_VECTOR_RETENTION_DAYS`.
-- Refits `IsolationForest.fit` on the projected 17-input vectors with the configured `IsolationForestConfig`, recalibrates the threshold on the score distribution (owner-only data by construction), and calls `ModelStore.swap` for atomic replacement.
-- Skips the run (and logs) if the vector count is below `RETRAIN_MIN_VECTORS`.
-- Never runs during active enrollment (enrollment owns the training path).
-
-## EnrollmentManager
-
-State machine persisted in DataStore:
-
-```
-IDLE → ENROLLING → CALIBRATING → ACTIVE
-  ↑        │           │           │
-  └────────┴─ reset ───┴───────────┘
-```
-
-- `ENROLLING`: extraction produces vectors but scoring and raw-event cleanup are disabled (see `pipeline.md` interaction with enrollment).
-- `CALIBRATING`: triggered by user or by reaching minimum data; runs baseline training on `Dispatchers.Default`, then threshold calibration.
-- `ACTIVE`: scoring + Reactor enabled.
-- Reset deletes raw events, vectors, the stored model, and returns to `IDLE` (per GDPR user-control requirement in `retention_policy.md`).
-
-Details in [`enrollment.md`](enrollment.md).
-
-## BootReceiver (optional)
-
-`RECEIVE_BOOT_COMPLETED` receiver that restarts `MonitoringForegroundService` **only if** monitoring was enabled and enrollment is complete. Disabled by default in the MVP; the user can enable "start on boot" in settings.
+There is no `Reactor`, hysteresis/cooldown policy, anomaly notification, `AlertLogScreen`, `RetrainWorker`, WorkManager schedule, DataStore settings, or `BootReceiver`. Earlier architecture proposals for those components are future work, not acceptance evidence. Any future policy must handle missing sources explicitly and be evaluated before identity/security claims or autonomous actions.

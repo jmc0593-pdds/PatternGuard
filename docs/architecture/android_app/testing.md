@@ -1,36 +1,65 @@
 # Testing and Verification
 
-## Reused verification (already exists)
+## Latest executed model-reliability verification
 
-- `kotlinAlgorithm` unit/integration tests and the window-statistics reference cases cover the numerical core; they run from `kotlinAlgorithm/` (`./gradlew.bat :lib:test :featureExtractor:test`).
-- The app does **not** re-test mathematics; it tests Android wiring and lifecycle.
+Synthetic checks completed on the `PatternGuard` AVD (API 36 / Android 16, `emulator-5554`; results timestamp `2026-11-18T00:55:21`). No physical device was installed, reset, exported, or tested during this work.
 
-## Unit tests (app, JVM)
-
-| Area | Tests |
+| Check | Result |
 |---|---|
-| `model` | Serialization round-trip: deserialize → identical `anomalyScore` on fixed inputs; reject mismatched `format_version`/`extraction_schema_version`/`model_input` |
-| `model` | Threshold calibration: known score distribution → 95th percentile; degenerate (all-equal) scores fall back without crash |
-| `extraction` | Adapter mapping `MotionEvent`/`SensorEvent` → `RawTouchEvent`/`RawSensorEvent` (action mapping, ns conversion, session tag) |
-| `reactor` | Hysteresis: single anomalous window = log only; N consecutive = notification; missing-source window resets/blocks the streak; cooldown suppresses duplicate notifications but not log rows |
-| `enrollment` | State-machine transitions, minimum-data gating, reset purge |
+| Kotlin `:lib:test :featureExtractor:test build` | Successful; existing test tasks were up-to-date |
+| Kotlin `:benchmarks:benchmarkSmoke` | Successful synthetic discovery/execution check; not a device performance claim |
+| Android `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest` | Successful; 12 app JVM tests, lint warnings remain |
+| `ModelLifecycleTest` | 6 passed |
+| `EnrollmentLifecycleTest` | 8 passed |
+| `EnrollmentUiTest` | 2 passed |
+| `PipelineInstrumentedTest` | 2 passed |
+| Focused instrumented total | 18 passed, zero failures/errors/skips |
+| `:app:archiveConnectedResults` | Successful; latest PatternGuard XML archived under `android/verification-results/emulator-5554/results/debug/` |
 
-## Instrumented tests (device/emulator)
+The initial five model tests failed against the unmodified production implementation, reproducing empty saved JSON, missing lazy initialization, and accepted invalid metadata. Those regressions passed after fixes. An earlier emulator attempt ran zero tests while the AVD was offline during boot; it is not counted as successful verification.
 
-- Room DAOs: range queries, unique `(sessionId, windowStart, windowEnd)` upsert, retention deletes.
-- Extraction loop with injected synthetic event sequences → expected vector count/metadata (reuse reference-case inputs through the Android boundary).
-- ForegroundService start/stop/restart: session id changes on restart; no leaked listeners.
-- `RetrainWorker` run against a seeded Room DB → new `ModelArtifact` swapped.
+Archives/build outputs are ignored and local. Identify the latest result by AVD name and timestamp: an archive directory can also contain historical XML from earlier runs and is not a single immutable run. Do not attribute unrelated historical AVD/device results to this verification.
 
-## Manual acceptance checklist (MVP)
+## Automated coverage
 
-- [ ] Enroll → collect ≥ minimum vectors → baseline trained → status becomes ACTIVE.
-- [ ] New vectors produce scores within a few seconds of each 30 s window close.
-- [ ] Hand the phone to a second person for in-app use → anomaly streak → notification + `alert_log` rows.
-- [ ] Kill/reboot → service restarts per policy; new capture session; no mixed-session crash.
-- [ ] Reset → model file, vectors, and raw buffer all purged.
-- [ ] Battery: report %/h drain with continuous monitoring on a physical device; log it in the run notes (desktop benchmarks do not establish device cost).
+- Core JVM tests: numerical extraction/reference cases, forest behavior, artifact object export/restore equality.
+- App JVM tests: eight capture-engine tests and four calibration-math tests.
+- `ModelLifecycleTest`: actual Android JSON/disk round-trip scores, repeated replacement, first-call anomaly evaluation, strict threshold equality, invalidation, corrupt-file preservation, incompatible/malformed metadata/trees, rejected non-finite thresholds, interrupted `.new` recovery, and legacy `.bak` recovery.
+- `EnrollmentLifecycleTest`: isolated in-memory Room, test preferences, temporary model files, and deterministic clocks. Chronological 80/20 fit/calibration, observation score logging/recreation, zero/one/degenerate input, minimum/early completion, cancel/interrupted state recovery, failed write/retry with previous-model preservation, test-only reset (including legacy temporary-file cleanup), capture continuity after scoring errors and corrupt-baseline recovery, cancellation before model publication, and post-commit cancellation propagation.
+- `EnrollmentUiTest`: reset requires explicit confirmation, dismissal keeps data, and busy enrollment disables duplicate finish/cancel actions. Its callbacks do not delete application data.
+- `PipelineInstrumentedTest`: deterministic extraction/Room idempotence/metadata and synthetic vector display in Compose. The UI case uses the test installation's application database and removes only its test-created rows.
 
-## Explicitly out of scope
+## Commands
 
-Recognition quality claims (real-world FPR/TPR, time-to-detect) require the consented multi-day pilot described in `prototype/PROTOTYPE_HANDOFF.md`; the MVP verifies the pipeline works, not that authentication is accurate.
+Use JDK 21 and Android SDK 36. Run from `kotlinAlgorithm/`:
+
+```powershell
+.\gradlew.bat :lib:test :featureExtractor:test build :benchmarks:benchmarkSmoke
+```
+
+Run from `android/`:
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest
+adb devices -l
+adb -s emulator-5554 emu avd name
+adb -s emulator-5554 shell getprop sys.boot_completed
+$env:ANDROID_SERIAL = "emulator-5554"
+.\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.patternguard.ModelLifecycleTest,com.patternguard.EnrollmentLifecycleTest,com.patternguard.EnrollmentUiTest,com.patternguard.PipelineInstrumentedTest"
+.\gradlew.bat :app:archiveConnectedResults
+```
+
+The serial is an example from the executed run: verify the actual target is the AVD named `PatternGuard` and that boot has completed (`1`) before setting it. Quote the complete `-P...` argument in PowerShell. If SDK lookup is unavailable, set `ANDROID_HOME` to the installed SDK directory for the command/session; do not commit local machine paths.
+
+Connected tests may uninstall the target app during cleanup. Never run them on the phone collecting data. Missing emulator/tooling is a blocker, not permission to fall back to a personal device. Run the real-sensor `ServiceCaptureInstrumentedTest` separately only when specifically validating hardware capture on an approved dedicated installation; it was not run for this work.
+
+## Pending acceptance and limitations
+
+- [ ] Independent owner sessions across days/contexts and explicit train/calibration/evaluation separation.
+- [ ] Consented controlled handovers, false alerts per session, detection delay, and missing-source quality policy.
+- [ ] Physical-device CPU/memory/battery measurements, including screen-off delivery behavior.
+- [ ] Physical-device acceptance of the updated model lifecycle; do not interrupt an ongoing collection to perform it.
+- [ ] Targeted UI coverage for displayed enrollment-error recovery and actual process-kill/power-loss tests; current recreation tests reconstruct managers/scorers and simulate interrupted state/files.
+- [ ] Durable restoration of the in-memory result summary/low-confidence flags after process recreation, if required for the next pilot.
+
+Touch adapters, Reactor notifications/hysteresis, automatic retraining, and boot-start are deferred, not tested features. A window anomaly score is not identity probability. Synthetic/emulator tests and desktop benchmarks do not validate recognition accuracy, Android resource costs, power-loss durability, or autonomous security enforcement.

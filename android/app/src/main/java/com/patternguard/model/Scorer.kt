@@ -13,41 +13,45 @@ import kotlin.concurrent.write
  * probability of owner identity. Alerts use strict `score > threshold`.
  */
 class Scorer(private val store: ModelStore) {
+    data class Evaluation(val score: Double, val threshold: Double) {
+        val alert: Boolean get() = score > threshold
+    }
+
+    private data class Baseline(val forest: IsolationForest, val artifact: ModelArtifact)
     private val lock = ReentrantReadWriteLock()
     private var loaded = false
-    private var forest: IsolationForest? = null
-    private var artifact: ModelArtifact? = null
+    private var baseline: Baseline? = null
 
-    fun score(vector29: List<Double>): Double? = forest()?.let {
-        it.anomalyScore(FeatureSchema.project(vector29.toDoubleArray(), FeatureSet.MOTION_ONLY))
+    fun evaluate(vector29: List<Double>): Evaluation? = snapshot()?.let {
+        Evaluation(
+            it.forest.anomalyScore(FeatureSchema.project(vector29.toDoubleArray(), FeatureSet.MOTION_ONLY)),
+            it.artifact.threshold,
+        )
     }
 
-    fun isAnomaly(vector29: List<Double>): Boolean? = lock.read {
-        val f = forest ?: return null
-        val t = artifact?.threshold ?: return null
-        f.isAnomaly(FeatureSchema.project(vector29.toDoubleArray(), FeatureSet.MOTION_ONLY), t)
-    }
+    fun score(vector29: List<Double>): Double? = evaluate(vector29)?.score
 
-    fun threshold(): Double? = lock.read { artifact?.threshold }
+    fun isAnomaly(vector29: List<Double>): Boolean? = evaluate(vector29)?.alert
 
-    fun artifactInfo(): ModelArtifact? = lock.read { artifact }
+    fun threshold(): Double? = snapshot()?.artifact?.threshold
+
+    fun artifactInfo(): ModelArtifact? = snapshot()?.artifact
 
     /** Drops the cached model; the next score reloads from disk. */
     fun invalidate() = lock.write {
         loaded = false
-        forest = null
-        artifact = null
+        baseline = null
     }
 
-    private fun forest(): IsolationForest? {
-        lock.read { if (loaded) return forest }
-        lock.write {
+    private fun snapshot(): Baseline? {
+        lock.read { if (loaded) return baseline }
+        return lock.write {
             if (!loaded) {
-                artifact = store.load()
-                forest = artifact?.let { IsolationForest.restore(it.forest) }
+                val artifact = store.load()
+                baseline = artifact?.let { Baseline(IsolationForest.restore(it.forest), it) }
                 loaded = true
             }
-            return forest
+            baseline
         }
     }
 }
