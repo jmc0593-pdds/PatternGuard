@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 /**
@@ -37,6 +39,7 @@ class RetrainManager(
     private val enrollmentState: () -> EnrollmentManager.State,
     private val nowMillis: () -> Long,
     private val applySchedule: (enabled: Boolean) -> Unit = {},
+    private val lifecycleMutex: Mutex = Mutex(),
 ) {
     enum class Policy { STRICT, ADAPTIVE }
     enum class Outcome { RETRAINED, DISABLED, NO_BASELINE, ENROLLING, INSUFFICIENT_VECTORS }
@@ -66,7 +69,7 @@ class RetrainManager(
             .getOrDefault(Policy.STRICT)
 
     suspend fun retrain(): Result = withContext(Dispatchers.Default) {
-        val result = runRetrain()
+        val result = lifecycleMutex.withLock { runRetrain() }
         if (result.retrained || result.outcome != Outcome.DISABLED) {
             prefs.edit()
                 .putLong(KEY_LAST_RUN, nowMillis())
@@ -85,7 +88,7 @@ class RetrainManager(
         repository.labelVectors(listOf(vectorId), if (ownerConfirmed) LABEL_OWNER else LABEL_INTRUDER)
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+        check(prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()) { "Could not save the retraining setting" }
         applySchedule(enabled)
         _status.value = loadStatus()
     }
@@ -102,12 +105,13 @@ class RetrainManager(
 
     private suspend fun runRetrain(): Result {
         if (!isEnabled) return Result(Outcome.DISABLED)
-        if (modelStore.load() == null) return Result(Outcome.NO_BASELINE)
         when (enrollmentState()) {
             EnrollmentManager.State.ENROLLING, EnrollmentManager.State.CALIBRATING ->
                 return Result(Outcome.ENROLLING)
-            else -> Unit
+            EnrollmentManager.State.ACTIVE -> Unit
+            else -> return Result(Outcome.NO_BASELINE)
         }
+        if (modelStore.load() == null) return Result(Outcome.NO_BASELINE)
         val since = nowMillis() - RETRAIN_WINDOW_MILLIS
         val strict = policy == Policy.STRICT
         val eligible = repository.retrainVectors(since, excludeUnreviewedAlerts = strict)

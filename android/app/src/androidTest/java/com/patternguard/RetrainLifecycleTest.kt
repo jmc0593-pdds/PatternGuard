@@ -159,6 +159,19 @@ class RetrainLifecycleTest {
         }
     }
 
+    @Test fun nonActiveStatesSkipBeforeOpeningACorruptBaseline() = runBlocking {
+        Fixture().use { f ->
+            File(f.directory, ModelStore.FILE_NAME).writeText("")
+            listOf(EnrollmentManager.State.CHECKING, EnrollmentManager.State.RECOVERY_REQUIRED,
+                EnrollmentManager.State.IDLE).forEach { state ->
+                f.enrollmentState = state
+                assertEquals(RetrainManager.Outcome.NO_BASELINE, f.retrain().retrain().outcome)
+            }
+            f.enrollmentState = EnrollmentManager.State.CALIBRATING
+            assertEquals(RetrainManager.Outcome.ENROLLING, f.retrain().retrain().outcome)
+        }
+    }
+
     @Test fun statusReportsPolicyEnabledAndError() = runBlocking {
         Fixture().use { f ->
             val retrain = f.retrain()

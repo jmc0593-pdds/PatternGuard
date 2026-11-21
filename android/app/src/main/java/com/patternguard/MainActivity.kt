@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val enrollmentError by model.enrollmentError.collectAsStateWithLifecycle()
             val scoringError by model.scoringError.collectAsStateWithLifecycle()
             val enrollmentBusy by model.enrollmentBusy.collectAsStateWithLifecycle()
+            val recoveryReason by model.recoveryReason.collectAsStateWithLifecycle()
             val retrainStatus by model.retrainStatus.collectAsStateWithLifecycle()
             val pendingAnomalies by model.pendingAnomalies.collectAsStateWithLifecycle()
             val pendingAnomalyCount by model.pendingAnomalyCount.collectAsStateWithLifecycle()
@@ -91,6 +92,9 @@ class MainActivity : ComponentActivity() {
                                 onFinish = model::finishEnrollment,
                                 onCancel = model::cancelEnrollment,
                                 onReset = model::resetBaseline,
+                                recoveryReason = recoveryReason,
+                                startedAtMillis = model.enrollmentStartedAtMillis,
+                                onRecover = model::recoverBaseline,
                             )
                         }
                         if (enrollment == com.patternguard.enrollment.EnrollmentManager.State.ACTIVE) {
@@ -238,7 +242,25 @@ internal fun EnrollmentSection(
     onFinish: (early: Boolean) -> Unit,
     onCancel: () -> Unit,
     onReset: () -> Unit,
+    recoveryReason: String? = null,
+    startedAtMillis: Long = 0L,
+    onRecover: () -> Unit = {},
 ) {
+    var confirmRecovery by remember { mutableStateOf(false) }
+    val validStart = startedAtMillis > 0 && startedAtMillis <= System.currentTimeMillis()
+    if (confirmRecovery && state == com.patternguard.enrollment.EnrollmentManager.State.RECOVERY_REQUIRED) AlertDialog(
+        onDismissRequest = { confirmRecovery = false },
+        title = { Text("Recover existing baseline?") },
+        text = { Text("Rebuild using $vectors stored vectors since ${Instant.ofEpochMilli(startedAtMillis)}. " +
+            "The original enrollment start and captured vectors will be kept. " +
+            "Periodic retraining will be paused and remain disabled for evaluation.") },
+        confirmButton = {
+            TextButton(enabled = !busy && vectors > 0 && validStart, onClick = { confirmRecovery = false; onRecover() }) {
+                Text("Recover using stored data")
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmRecovery = false }) { Text("Not now") } },
+    )
     var confirmReset by remember { mutableStateOf(false) }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
@@ -254,6 +276,21 @@ internal fun EnrollmentSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Owner baseline", style = MaterialTheme.typography.titleLarge)
         when (state) {
+            com.patternguard.enrollment.EnrollmentManager.State.CHECKING -> {
+                Text("Checking the saved baseline before enabling scoring…")
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            com.patternguard.enrollment.EnrollmentManager.State.RECOVERY_REQUIRED -> {
+                Text(recoveryReason ?: "The saved baseline needs recovery. Captured vectors have not been reset.")
+                Text("Stored enrollment vectors: $vectors")
+                if (validStart) Text("Original enrollment start: ${Instant.ofEpochMilli(startedAtMillis)}")
+                else Text("The original enrollment start is missing or invalid. Recovery cannot select data safely.",
+                    color = MaterialTheme.colorScheme.error)
+                if (vectors == 0L) Text("No vectors remain for this enrollment. Keep your backup and review the data before continuing.")
+                Button(enabled = !busy && vectors > 0 && validStart, onClick = { confirmRecovery = true }) {
+                    Text("Recover baseline")
+                }
+            }
             com.patternguard.enrollment.EnrollmentManager.State.IDLE -> {
                 Text("Enrollment trains an on-device baseline of how you move the phone. Nothing leaves the device. The score it produces is an anomaly score, not a probability of identity.")
                 Button(enabled = !busy, onClick = onStart) { Text("Start enrollment") }

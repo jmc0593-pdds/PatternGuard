@@ -43,6 +43,25 @@ class ModelStore(private val directory: File) {
     }
 
     @Synchronized
+    fun preserveRecoveryEvidence() {
+        val sources = listOf(file, File(directory, "$FILE_NAME.bak"),
+            File(directory, "$FILE_NAME.new"), legacyTmp).filter { it.isFile }
+        if (sources.isEmpty()) return
+        val evidence = File(directory, "recovery-evidence-${System.nanoTime()}")
+        check(evidence.mkdirs()) { "Could not preserve the previous model" }
+        sources.forEach { source ->
+            val bytes = source.readBytes()
+            val copy = File(evidence, source.name)
+            copy.outputStream().use { output ->
+                output.write(bytes)
+                output.flush()
+                output.fd.sync()
+            }
+            check(copy.readBytes().contentEquals(bytes)) { "Could not verify model evidence" }
+        }
+    }
+
+    @Synchronized
     fun reset() {
         atomic.delete()
         legacyTmp.delete()

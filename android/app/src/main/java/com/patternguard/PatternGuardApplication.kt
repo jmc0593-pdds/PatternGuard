@@ -23,31 +23,41 @@ class AppContainer(context: Context) {
         .addMigrations(com.patternguard.data.MIGRATION_1_2, com.patternguard.data.MIGRATION_2_3).build()
     val captureError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val repository = CaptureRepository(database)
+    private val modelLifecycleMutex = kotlinx.coroutines.sync.Mutex()
     val modelStore = com.patternguard.model.ModelStore(java.io.File(context.filesDir, "model"))
     val scorer = com.patternguard.model.Scorer(modelStore)
-    val enrollment = com.patternguard.enrollment.EnrollmentManager(
+    val enrollment: com.patternguard.enrollment.EnrollmentManager = com.patternguard.enrollment.EnrollmentManager(
         repository = repository,
         modelStore = modelStore,
         scorer = scorer,
         prefs = context.getSharedPreferences("enrollment", Context.MODE_PRIVATE),
+        lifecycleMutex = modelLifecycleMutex,
+        beforeRecovery = { retrain.setEnabled(false) },
         nowMillis = { System.currentTimeMillis() },
     ).also { manager ->
         repository.onVectorCommitted = { vector -> manager.scoreWindow(vector) }
     }
-    val retrain = com.patternguard.retrain.RetrainManager(
+    val retrain: com.patternguard.retrain.RetrainManager = com.patternguard.retrain.RetrainManager(
         repository = repository,
         modelStore = modelStore,
         scorer = scorer,
         prefs = context.getSharedPreferences("retrain", Context.MODE_PRIVATE),
         enrollmentState = { enrollment.state.value },
+        lifecycleMutex = modelLifecycleMutex,
         nowMillis = { System.currentTimeMillis() },
         applySchedule = { enabled ->
             if (enabled) com.patternguard.retrain.RetrainScheduler.schedule(context)
             else com.patternguard.retrain.RetrainScheduler.cancel(context)
         },
-    ).also { if (it.isEnabled) com.patternguard.retrain.RetrainScheduler.schedule(context) }
+    )
     val ready = scope.async {
-        try { repository.initialize(System.currentTimeMillis()) }
+        try {
+            repository.initialize(System.currentTimeMillis())
+            enrollment.initialize()
+            if (retrain.isEnabled && enrollment.state.value != com.patternguard.enrollment.EnrollmentManager.State.RECOVERY_REQUIRED) {
+                com.patternguard.retrain.RetrainScheduler.schedule(context)
+            }
+        }
         catch (error: Exception) {
             captureError.value = "Local storage initialization failed. Capture cannot start."
             throw error

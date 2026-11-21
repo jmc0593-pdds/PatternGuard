@@ -17,6 +17,8 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
     val error = container.captureError.asStateFlow()
     val enrollmentState = container.enrollment.state
     val enrollmentResult = container.enrollment.result
+    val recoveryReason = container.enrollment.recoveryReason
+    val enrollmentStartedAtMillis get() = container.enrollment.enrollmentStartedAtMillis
     val scoringError = container.repository.scoringError
     val retrainStatus = container.retrain.status
     val pendingAnomalyCount = container.repository.unreviewedAnomalyCount
@@ -52,6 +54,7 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
 
     fun startEnrollment() = enrollmentAction { container.enrollment.startEnrollment() }
     fun finishEnrollment(early: Boolean) = enrollmentAction { container.enrollment.finishEnrollment(early) }
+    fun recoverBaseline() = enrollmentAction { container.enrollment.recoverBaseline() }
     fun cancelEnrollment() = enrollmentAction { container.enrollment.cancelEnrollment() }
     fun resetBaseline() = enrollmentAction { container.enrollment.reset() }
 
