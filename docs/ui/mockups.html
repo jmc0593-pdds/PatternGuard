@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatternGuard UI Mockups</title>
+<style>
+:root{
+  --bg:#EEF1F4; --surface:#FFFFFF; --surface2:#F4F6F8; --line:#DDE2E8;
+  --text:#14202B; --muted:#5B6877; --accent:#1F5F7A; --accent-ink:#FFFFFF; --accent-soft:#E1EEF3;
+  --ok:#2E7D5B; --ok-soft:#E1F1EA; --warn:#B45309; --warn-soft:#FBEBD6; --bad:#B3261E; --bad-soft:#F9E1DF;
+  --page:#DCE1E7; --shadow:0 1px 2px rgba(20,32,43,.06);
+}
+:root[data-theme="dark"]{
+  --bg:#0F1519; --surface:#172027; --surface2:#1D2831; --line:#2A3641;
+  --text:#E6ECF1; --muted:#97A5B3; --accent:#6FB7D1; --accent-ink:#0B1A21; --accent-soft:#1B3441;
+  --ok:#5CC49B; --ok-soft:#16322A; --warn:#E8A24A; --warn-soft:#3A2B14; --bad:#F08A82; --bad-soft:#3B1C1A;
+  --page:#0A0F12; --shadow:none;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:Inter,"Segoe UI",Roboto,system-ui,sans-serif;background:var(--page);color:var(--text);padding:28px}
+header.top{max-width:1560px;margin:0 auto 24px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+header.top h1{font-size:22px;font-weight:650;letter-spacing:-.01em}
+header.top p{color:var(--muted);font-size:14px;margin-top:4px}
+.toggle{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:3px}
+.toggle button{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;padding:6px 14px;border-radius:8px;cursor:pointer}
+.toggle button.on{background:var(--accent);color:var(--accent-ink)}
+.gallery{max-width:1560px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,360px);gap:36px 28px;justify-content:center}
+figure{width:360px}
+figcaption{font-size:13px;color:var(--muted);margin-bottom:10px}
+figcaption b{display:block;color:var(--text);font-size:14px;font-weight:600;margin-bottom:2px}
+.phone{width:360px;height:740px;background:var(--bg);border:1px solid var(--line);border-radius:34px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 30px rgba(0,0,0,.12)}
+.sb{height:28px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:12px;color:var(--muted);flex:none}
+.appbar{padding:6px 20px 10px;flex:none}
+.appbar h2{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.appbar p{font-size:13px;color:var(--muted);margin-top:2px}
+.content{flex:1;overflow:hidden;padding:4px 16px 12px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.card h3{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+.hero{display:flex;gap:14px;align-items:center}
+.dot{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;flex:none}
+.dot svg{width:28px;height:28px}
+.hero .t{font-size:20px;font-weight:650;letter-spacing:-.01em}
+.hero .s{font-size:13px;color:var(--muted);margin-top:2px}
+.ok .dot{background:var(--ok-soft);color:var(--ok)} .ok .t{color:var(--ok)}
+.warn .dot{background:var(--warn-soft);color:var(--warn)} .warn .t{color:var(--warn)}
+.neutral .dot{background:var(--surface2);color:var(--muted)}
+.chip{display:inline-block;font-size:11px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)} .chip.warn{background:var(--warn-soft);color:var(--warn)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0;padding-top:0}
+.row:last-child{padding-bottom:0}
+.row .k{color:var(--muted)} .row .v{font-weight:600;font-variant-numeric:tabular-nums}
+.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px}
+.btn{border:0;font:inherit;font-size:14px;font-weight:600;padding:11px 16px;border-radius:12px;background:var(--accent);color:var(--accent-ink);width:100%;text-align:center;display:block}
+.btn.sec{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn.danger{background:transparent;color:var(--bad);border:1px solid var(--line)}
+.btn.sm{padding:8px 12px;font-size:13px;width:auto}
+.btns{display:flex;gap:10px}.btns .btn{flex:1}
+.note{font-size:12px;color:var(--muted);line-height:1.45}
+.banner{display:flex;gap:12px;align-items:center;border-radius:14px;padding:12px 14px;font-size:13px}
+.banner.warn{background:var(--warn-soft);color:var(--warn)} .banner.info{background:var(--accent-soft);color:var(--accent)}
+.banner b{display:block;font-size:14px}
+.banner .go{margin-left:auto;font-weight:600;font-size:13px;white-space:nowrap}
+.gauge{height:8px;border-radius:99px;background:var(--surface2);position:relative;margin:10px 0 4px;overflow:visible}
+.gauge i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--ok)}
+.gauge.hi i{background:var(--warn)}
+.gauge u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--text);opacity:.7;border-radius:2px}
+.gl{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.spark{width:100%;height:70px;display:block}
+.spark .th{stroke:var(--muted);stroke-dasharray:3 3;stroke-width:1}
+.spark .ln{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.spark .al{fill:var(--warn)}
+.nav{flex:none;display:flex;background:var(--surface);border-top:1px solid var(--line);padding:8px 8px 14px}
+.nav div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--muted);position:relative}
+.nav div.on{color:var(--accent)}
+.nav .pill{width:56px;height:30px;border-radius:99px;display:grid;place-items:center}
+.nav .on .pill{background:var(--accent-soft)}
+.nav svg{width:22px;height:22px}
+.badge{position:absolute;top:-2px;left:calc(50% + 6px);background:var(--bad);color:#fff;font-size:10px;min-width:17px;height:17px;border-radius:9px;display:grid;place-items:center;padding:0 4px}
+.seg{display:flex;background:var(--surface2);border-radius:12px;padding:3px;border:1px solid var(--line)}
+.seg div{flex:1;text-align:center;font-size:13px;font-weight:600;padding:7px;border-radius:9px;color:var(--muted)}
+.seg div.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.anom .top{display:flex;justify-content:space-between;align-items:baseline}
+.anom .when{font-weight:650;font-size:15px}.anom .sc{font-size:13px;color:var(--warn);font-weight:600}
+.anom .sub{font-size:12px;color:var(--muted);margin:2px 0 4px}
+.switch{width:44px;height:26px;border-radius:99px;background:var(--line);position:relative;flex:none}
+.switch.on{background:var(--accent)}
+.switch:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+.switch.on:after{left:21px}
+.radio{display:flex;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;align-items:flex-start;margin-top:8px}
+.radio.on{border-color:var(--accent);background:var(--accent-soft)}
+.radio i{width:18px;height:18px;border-radius:50%;border:2px solid var(--muted);flex:none;margin-top:1px;position:relative}
+.radio.on i{border-color:var(--accent)} .radio.on i:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent)}
+.radio b{font-size:14px;display:block}.radio span{font-size:12px;color:var(--muted)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;color:var(--muted);padding:0 30px}
+.empty .dot{width:72px;height:72px;background:var(--ok-soft);color:var(--ok)}
+.empty b{color:var(--text);font-size:17px}
+.steps{display:flex;gap:6px}
+.steps div{flex:1;font-size:11px;color:var(--muted);text-align:center}
+.steps div:before{content:"";display:block;height:4px;border-radius:4px;background:var(--line);margin-bottom:6px}
+.steps div.done:before{background:var(--ok)} .steps div.cur:before{background:var(--accent)} .steps .cur{color:var(--text);font-weight:600}
+.big{font-size:30px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:99px;background:var(--surface2);overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mini{background:var(--surface2);border-radius:12px;padding:10px 12px}
+.mini .k{font-size:11px;color:var(--muted)}.mini .v{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.back{display:flex;align-items:center;gap:6px;color:var(--accent);font-size:14px;font-weight:600;padding:2px 16px 0}
+.flist .row{padding:6px 0}
+.devtag{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--warn);background:var(--warn-soft);padding:2px 7px;border-radius:6px;margin-left:8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>PatternGuard UI mockups</h1>
+    <p>Three tabs (Status, Review, Settings) plus an enrollment flow. Values are illustrative.</p>
+  </div>
+  <div class="toggle" id="tg"><button data-t="light" class="on">Light</button><button data-t="dark">Dark</button></div>
+</header>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 12l2.2 2.2L15.5 10"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l9.5 17h-19L12 3z"/><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 10v4.5M12 17.5v.01"/></symbol>
+    <symbol id="i-dash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 13h4l3-8 4 14 3-6h4"/></symbol>
+    <symbol id="i-review" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+  </defs>
+</svg>
+
+<main class="gallery">
+
+<!-- 1 STATUS NORMAL -->
+<figure><figcaption><b>1. Status, normal</b>Home of the app. Answers "is the phone OK?" at a glance.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 82%</span></div>
+  <div class="appbar"><h2>PatternGuard</h2><p>Observation mode · blocking is off</p></div>
+  <div class="content">
+    <div class="card hero ok"><div class="dot"><svg><use href="#i-shield"/></svg></div>
+      <div><div class="t">Normal motion</div><div class="s">Last window scored 2 min ago</div></div></div>
+    <div class="card"><h3>Anomaly score</h3>
+      <div style="display:flex;align-items:baseline;gap:8px"><span class="big">0.2310</span><span class="note">threshold 0.4120</span></div>
+      <div class="gauge"><i style="width:34%"></i><u style="left:61%"></u></div>
+      <div class="gl"><span>0</span><span>threshold</span><span>1</span></div>
+      <svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none" style="margin-top:10px">
+        <line class="th" x1="0" x2="300" y1="26" y2="26"/>
+        <polyline class="ln" points="0,48 15,44 30,50 45,42 60,46 75,40 90,45 105,38 120,44 135,47 150,36 165,42 180,45 195,40 210,46 225,43 240,39 255,45 270,41 285,44 300,42"/>
+      </svg>
+      <div class="gl"><span>Last 60 windows</span><span>now</span></div></div>
+    <div class="card"><h3>Capture</h3>
+      <div class="row"><span class="k">State</span><span class="chip ok">Running</span></div>
+      <div class="row"><span class="k">Stored vectors</span><span class="v">1,284</span></div>
+      <div class="row"><span class="k">Next window</span><span class="v">18 s</span></div>
+      <div style="margin-top:12px"><span class="btn sec">Stop capture</span></div></div>
+    <p class="note">An anomaly score is not a probability of owner identity.</p>
+  </div>
+  <div class="nav"><div class="on"><span class="pill"><svg><use href="#i-dash"/></svg></span>Status</div><div><span class="pill"><svg><use href="#i-review"/></svg></span>Review<span class="badge" style="display:none">0</span></div><div><span class="pill"><svg><use href="#i-gear"/></svg></span>Settings</div></div>
+</div></figure>
+
+<!-- 2 STATUS UNUSUAL -->
+<figure><figcaption><b>2. Status, unusual motion</b>Warm color, never alarmist. Review is one tap away.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 81%</span></div>
+  <div class="appbar"><h2>PatternGuard</h2><p>Observation mode · blocking is off</p></div>
+  <div class="content">
+    <div class="card hero warn"><div class="dot"><svg><use href="#i-alert"/></svg></div>
+      <div><div class="t">Unusual motion</div><div class="s">3 windows above threshold in 10 min</div></div></div>
+    <div class="banner warn"><svg width="22" height="22"><use href="#i-review"/></svg><div><b>3 windows need review</b>Tell us if this was you.</div><span class="go">Review ›</span></div>
+    <div class="card"><h3>Anomaly score</h3>
+      <div style="display:flex;align-items:baseline;gap:8px"><span class="big" style="color:var(--warn)">0.6870</span><span class="note">threshold 0.4120</span></div>
+      <div class="gauge hi"><i style="width:69%"></i><u style="left:41%"></u></div>
+      <div class="gl"><span>0</span><span></span><span>1</span></div>
+      <svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none" style="margin-top:10px">
+        <line class="th" x1="0" x2="300" y1="38" y2="38"/>
+        <polyline class="ln" points="0,52 20,48 40,50 60,46 80,49 100,47 120,50 140,45 160,48 180,44 200,28 220,18 240,22 260,16 280,20 300,14"/>
+        <circle class="al" cx="200" cy="28" r="3.5"/><circle class="al" cx="220" cy="18" r="3.5"/><circle class="al" cx="240" cy="22" r="3.5"/><circle class="al" cx="260" cy="16" r="3.5"/><circle class="al" cx="280" cy="20" r="3.5"/><circle class="al" cx="300" cy="14" r="3.5"/>
+      </svg>
+      <div class="gl"><span>Last 60 windows</span><span>now</span></div></div>
+    <div class="card"><h3>Capture</h3>
+      <div class="row"><span class="k">State</span><span class="chip ok">Running</span></div>
+      <div class="row"><span class="k">Stored vectors</span><span class="v">1,291</span></div>
+      <div class="row"><span class="k">Next window</span><span class="v">7 s</span></div></div>
+  </div>
+  <div class="nav"><div class="on"><span class="pill"><svg><use href="#i-dash"/></svg></span>Status</div><div><span class="pill"><svg><use href="#i-review"/></svg></span>Review<span class="badge">3</span></div><div><span class="pill"><svg><use href="#i-gear"/></svg></span>Settings</div></div>
+</div></figure>
+
+<!-- 3 STATUS NOT ENROLLED -->
+<figure><figcaption><b>3. Status, first launch</b>No baseline yet. The card opens the enrollment flow.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+  <div class="appbar"><h2>PatternGuard</h2><p>Observation mode · blocking is off</p></div>
+  <div class="content">
+    <div class="card hero neutral"><div class="dot"><svg><use href="#i-user"/></svg></div>
+      <div><div class="t">Baseline not set</div><div class="s">Scoring starts after enrollment</div></div></div>
+    <div class="card"><h3>Set up your baseline</h3>
+      <p style="font-size:14px;line-height:1.5;margin-bottom:12px">PatternGuard learns how you move the phone. Everything stays on this device. Plan for about 24 hours of normal use.</p>
+      <div class="row"><span class="k">1 · Capture normal use</span><span class="chip">Next</span></div>
+      <div class="row"><span class="k">2 · Train the baseline</span><span class="note">automatic</span></div>
+      <div class="row"><span class="k">3 · Calibrate the threshold</span><span class="note">automatic</span></div>
+      <div style="margin-top:14px"><span class="btn">Start enrollment</span></div></div>
+    <div class="card"><h3>Local motion capture</h3>
+      <div class="row" style="align-items:flex-start"><span style="font-size:13px;line-height:1.45">I agree to local motion capture. Raw data is kept 10 minutes, vectors 30 days. Touch is not collected.</span><span class="switch on"></span></div></div>
+  </div>
+  <div class="nav"><div class="on"><span class="pill"><svg><use href="#i-dash"/></svg></span>Status</div><div><span class="pill"><svg><use href="#i-review"/></svg></span>Review</div><div><span class="pill"><svg><use href="#i-gear"/></svg></span>Settings</div></div>
+</div></figure>
+
+<!-- 4 ENROLLMENT -->
+<figure><figcaption><b>4. Enrollment in progress</b>Separate flow, not a tab. Covers Enrolling, Calibrating and Recovery states.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 77%</span></div>
+  <div class="back"><svg width="18" height="18"><use href="#i-back"/></svg>Status</div>
+  <div class="appbar"><h2>Owner baseline</h2><p>Keep capture running during normal use</p></div>
+  <div class="content">
+    <div class="card"><div class="steps"><div class="cur">Capture</div><div>Train</div><div>Calibrate</div><div>Active</div></div></div>
+    <div class="card"><h3>Progress</h3>
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="big">612</span><span class="note">of 1,000 vectors</span></div>
+      <div class="bar"><i style="width:61%"></i></div>
+      <div class="row" style="margin-top:8px"><span class="k">Elapsed</span><span class="v">6.2 h of 24 h</span></div>
+      <div class="row"><span class="k">Capture</span><span class="chip ok">Running</span></div></div>
+    <div class="banner info"><svg width="22" height="22"><use href="#i-shield"/></svg><div><b>Tip</b>Use the phone as you normally do. Let others use it only after enrollment.</div></div>
+    <div style="flex:1"></div>
+    <p class="note">Finishing before the minimums is allowed but may produce a weak baseline.</p>
+    <div class="btns"><span class="btn">Finish enrollment</span><span class="btn sec">Cancel</span></div>
+  </div>
+</div></figure>
+
+<!-- 5 REVIEW -->
+<figure><figcaption><b>5. Review, pending</b>Manual validation of anomalous windows. Tab badge shows the count.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 81%</span></div>
+  <div class="appbar"><h2>Review</h2><p>3 anomalous windows waiting</p></div>
+  <div class="content">
+    <div class="seg"><div class="on">Pending · 3</div><div>Reviewed · 18</div></div>
+    <p class="note">Confirm whether these were you. Confirmed windows can re-enter training under Strict. "Not me" marks them as intruder.</p>
+    <div class="card anom"><div class="top"><span class="when">Today, 14:32</span><span class="sc">0.6870</span></div><div class="sub">30 s window · threshold 0.4120</div>
+      <div class="gauge hi"><i style="width:69%"></i><u style="left:41%"></u></div>
+      <div class="btns" style="margin-top:12px"><span class="btn sec sm">It was me</span><span class="btn danger sm">Not me</span></div></div>
+    <div class="card anom"><div class="top"><span class="when">Today, 14:31</span><span class="sc">0.6120</span></div><div class="sub">30 s window · threshold 0.4120</div>
+      <div class="gauge hi"><i style="width:61%"></i><u style="left:41%"></u></div>
+      <div class="btns" style="margin-top:12px"><span class="btn sec sm">It was me</span><span class="btn danger sm">Not me</span></div></div>
+    <div class="card anom"><div class="top"><span class="when">Today, 14:31</span><span class="sc">0.5540</span></div><div class="sub">30 s window · threshold 0.4120</div>
+      <div class="gauge hi"><i style="width:55%"></i><u style="left:41%"></u></div>
+      <div class="btns" style="margin-top:12px"><span class="btn sec sm">It was me</span><span class="btn danger sm">Not me</span></div></div>
+  </div>
+  <div class="nav"><div><span class="pill"><svg><use href="#i-dash"/></svg></span>Status</div><div class="on"><span class="pill"><svg><use href="#i-review"/></svg></span>Review<span class="badge">3</span></div><div><span class="pill"><svg><use href="#i-gear"/></svg></span>Settings</div></div>
+</div></figure>
+
+<!-- 6 REVIEW EMPTY -->
+<figure><figcaption><b>6. Review, empty</b>Calm confirmation when nothing needs attention.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 90%</span></div>
+  <div class="appbar"><h2>Review</h2><p>All caught up</p></div>
+  <div class="content">
+    <div class="seg"><div class="on">Pending · 0</div><div>Reviewed · 21</div></div>
+    <div class="empty"><div class="dot"><svg><use href="#i-check"/></svg></div><b>Nothing to review</b><span style="font-size:14px;line-height:1.5">Windows scored above the threshold will show up here so you can confirm who was holding the phone.</span></div>
+  </div>
+  <div class="nav"><div><span class="pill"><svg><use href="#i-dash"/></svg></span>Status</div><div class="on"><span class="pill"><svg><use href="#i-review"/></svg></span>Review</div><div><span class="pill"><svg><use href="#i-gear"/></svg></span>Settings</div></div>
+</div></figure>
+
+<!-- 7 SETTINGS -->
+<figure><figcaption><b>7. Settings</b>Baseline, retraining, privacy and a developer entry.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 79%</span></div>
+  <div class="appbar"><h2>Settings</h2><p>Everything stays on this device</p></div>
+  <div class="content">
+    <div class="card"><h3>Owner baseline</h3>
+      <div class="row"><span class="k">Status</span><span class="chip ok">Active</span></div>
+      <div class="row"><span class="k">Trained on</span><span class="v">4,210 vectors</span></div>
+      <div class="row"><span class="k">Threshold</span><span class="v">0.4120</span></div>
+      <div class="btns" style="margin-top:12px"><span class="btn sec sm">Recalibrate</span><span class="btn danger sm">Reset baseline</span></div></div>
+    <div class="card"><h3>Retraining</h3>
+      <div class="row" style="padding-top:0"><span>Periodic retraining<br><span class="note">Every 24 h, battery not low</span></span><span class="switch on"></span></div>
+      <div class="radio on"><i></i><div><b>Strict</b><span>Unreviewed anomalies stay out of training</span></div></div>
+      <div class="radio"><i></i><div><b>Adaptive</b><span>Every non-intruder window trains</span></div></div>
+      <p class="note" style="margin:10px 0">Last run: yesterday 03:10 · 1,980 used · 14 excluded</p>
+      <span class="btn sec sm" style="width:100%">Retrain now</span></div>
+    <div class="card"><h3>Privacy</h3>
+      <div class="row"><span class="k">Raw sensor data</span><span class="v">10 min</span></div>
+      <div class="row"><span class="k">Feature vectors</span><span class="v">30 days</span></div>
+      <div class="row"><span class="k">Local motion capture</span><span class="switch on"></span></div></div>
+    <div class="card"><div class="row" style="border:0;padding:0"><span>Diagnostics<span class="devtag">DEV</span></span><span class="note">›</span></div></div>
+  </div>
+  <div class="nav"><div><span class="pill"><svg><use href="#i-dash"/></svg></span>Status</div><div><span class="pill"><svg><use href="#i-review"/></svg></span>Review<span class="badge">3</span></div><div class="on"><span class="pill"><svg><use href="#i-gear"/></svg></span>Settings</div></div>
+</div></figure>
+
+<!-- 8 DIAGNOSTICS -->
+<figure><figcaption><b>8. Diagnostics (dev and testing)</b>Keeps the raw session metrics and all 28 features out of the main flow.</figcaption>
+<div class="phone">
+  <div class="sb"><span>9:41</span><span>●●● 79%</span></div>
+  <div class="back"><svg width="18" height="18"><use href="#i-back"/></svg>Settings</div>
+  <div class="appbar"><h2>Diagnostics<span class="devtag">DEV</span></h2><p>Session and latest persisted vector</p></div>
+  <div class="content">
+    <div class="card"><h3>Sensors</h3>
+      <div class="row"><span class="k">Accelerometer</span><span class="chip ok">Registered</span></div>
+      <div class="row"><span class="k">Gyroscope</span><span class="chip ok">Registered</span></div></div>
+    <div class="card"><h3>Samples</h3>
+      <div class="grid2">
+        <div class="mini"><div class="k">Accepted</div><div class="v">412,880</div></div>
+        <div class="mini"><div class="k">Initial partial</div><div class="v">64</div></div>
+        <div class="mini"><div class="k">Late</div><div class="v">12</div></div>
+        <div class="mini"><div class="k">Invalid</div><div class="v">0</div></div>
+        <div class="mini"><div class="k">Dropped</div><div class="v">3</div></div>
+        <div class="mini"><div class="k">Stored vectors</div><div class="v">1,284</div></div></div></div>
+    <div class="card"><h3>Latest vector · schema v1</h3>
+      <div class="note mono" style="margin-bottom:8px">session a41f…c9 · 30 s · accel=1,497 gyro=1,501</div>
+      <div class="flist mono">
+        <div class="row"><span class="k">f00</span><span class="v">0.482113</span></div>
+        <div class="row"><span class="k">f01</span><span class="v">1.093244</span></div>
+        <div class="row"><span class="k">f12 accel</span><span class="v">9.801320</span></div>
+        <div class="row"><span class="k">f20 gyro</span><span class="v">0.000000 <span class="note">(not observed)</span></span></div>
+        <div class="row"><span class="k">… 28 values</span><span class="v">scroll</span></div></div></div>
+  </div>
+</div></figure>
+
+</main>
+
+<script>
+(function(){
+  var root=document.documentElement, btns=document.querySelectorAll('#tg button');
+  function set(t){root.setAttribute('data-theme',t);btns.forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});}
+  btns.forEach(function(b){b.addEventListener('click',function(){set(b.dataset.t)})});
+  var q=new URLSearchParams(location.search).get('theme');
+  if(q==='dark'||q==='light') set(q);
+  else if(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches) set('dark');
+})();
+</script>
+</body>
+</html>
