@@ -44,15 +44,15 @@ class ServiceCaptureInstrumentedTest {
         }
         assertEquals(29, second!!.values.size)
         assertTrue(second!!.accelCount > 0 || second!!.gyroCount > 0)
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Stop"))
-        compose.onNodeWithText("Stop", substring = false).performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Stop capture"))
+        compose.onNodeWithText("Stop capture", substring = false).performClick()
         compose.waitUntil(15_000) { runBlocking { repository.latestSession.first() }?.state == "STOPPED" }
         val savedId = second!!.id
         compose.activityRule.scenario.recreate()
         compose.waitUntil(10_000) { runBlocking { repository.latestVector.first() }?.id == savedId }
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Capture: STOPPED", substring = true).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Stopped", substring = false).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Capture: STOPPED", substring = true).assertExists()
+        compose.onNodeWithText("Stopped", substring = false).assertExists()
     }
 }

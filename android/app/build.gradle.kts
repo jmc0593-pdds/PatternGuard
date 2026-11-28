@@ -19,7 +19,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 room { schemaDirectory("$projectDir/schemas") }
@@ -36,6 +36,8 @@ dependencies {
     implementation("com.patternguard:lib:0.1.0")
     implementation(platform(libs.compose.bom))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
     implementation(libs.activity)
     implementation(libs.lifecycle.compose)

@@ -87,6 +87,10 @@ class RetrainManager(
     suspend fun labelAnomaly(vectorId: Long, ownerConfirmed: Boolean) =
         repository.labelVectors(listOf(vectorId), if (ownerConfirmed) LABEL_OWNER else LABEL_INTRUDER)
 
+    /** Bulk review: labels every unreviewed anomalous window; returns how many were labeled. */
+    suspend fun labelAllPendingAnomalies(ownerConfirmed: Boolean) =
+        repository.labelAllUnreviewedAlerts(if (ownerConfirmed) LABEL_OWNER else LABEL_INTRUDER)
+
     fun setEnabled(enabled: Boolean) {
         check(prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()) { "Could not save the retraining setting" }
         applySchedule(enabled)

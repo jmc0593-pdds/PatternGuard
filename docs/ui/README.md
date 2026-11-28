@@ -11,7 +11,7 @@ Three tabs in a bottom navigation bar, plus a separate enrollment flow and a dev
 | Area | Purpose | Replaces in `MainActivity.kt` |
 |---|---|---|
 | Status | Is the phone OK right now? Score, threshold, capture control | Header, capture buttons, last score, next window text |
-| Review | Manual validation of anomalous windows ("It was me" / "Not me") | Pending list inside `RetrainSection` |
+| Review | Manual validation of anomalous windows ("It was me" / "Not me", plus "Mark all as me" with a confirmation dialog) | Pending list inside `RetrainSection` |
 | Settings | Baseline, retraining, privacy, link to Diagnostics | `RetrainSection` controls, Recalibrate/Reset in `EnrollmentSection`, consent |
 | Enrollment flow | First-time setup, progress, calibration, recovery | `EnrollmentSection` states IDLE, ENROLLING, CALIBRATING, RECOVERY_REQUIRED |
 | Diagnostics (DEV) | Session metrics and the 28-feature vector | Sample counters, latest vector dump |

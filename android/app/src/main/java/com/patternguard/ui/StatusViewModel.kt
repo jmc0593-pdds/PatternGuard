@@ -23,8 +23,19 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
     val retrainStatus = container.retrain.status
     val pendingAnomalyCount = container.repository.unreviewedAnomalyCount
         .stateIn(viewModelScope, sharing, 0L)
+    val reviewedAnomalyCount = container.repository.reviewedAnomalyCount
+        .stateIn(viewModelScope, sharing, 0L)
+    private val wallNow = MutableStateFlow(System.currentTimeMillis())
+    val recentScores = container.repository.recentScores(RECENT_SCORES_LIMIT)
+        .stateIn(viewModelScope, sharing, emptyList())
+    val recentAlertCount = combine(recentScores, wallNow) { scores, now ->
+        scores.count { it.alert && it.persistedAtMillis >= now - ALERT_WINDOW_MILLIS }
+    }.stateIn(viewModelScope, sharing, 0)
+    val captureConsent = container.captureConsent
     private val _pendingAnomalies = MutableStateFlow<List<com.patternguard.data.UnreviewedAnomaly>>(emptyList())
     val pendingAnomalies = _pendingAnomalies.asStateFlow()
+    private val _reviewedAnomalies = MutableStateFlow<List<com.patternguard.data.UnreviewedAnomaly>>(emptyList())
+    val reviewedAnomalies = _reviewedAnomalies.asStateFlow()
     private val _retrainError = MutableStateFlow<String?>(null)
     val retrainError = _retrainError.asStateFlow()
     private val _enrollmentError = MutableStateFlow<String?>(null)
@@ -45,11 +56,23 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
             // Refresh the bounded review list whenever the pending count changes.
             pendingAnomalyCount.collect { refreshAnomalies() }
         }
+        viewModelScope.launch {
+            reviewedAnomalyCount.collect { refreshReviewed() }
+        }
     }
 
     private suspend fun refreshAnomalies() {
         _pendingAnomalies.value = runCatching { container.repository.unreviewedAnomalies() }
             .getOrDefault(emptyList())
+    }
+
+    private suspend fun refreshReviewed() {
+        _reviewedAnomalies.value = runCatching { container.repository.reviewedAnomalies() }
+            .getOrDefault(emptyList())
+    }
+
+    fun setCaptureConsent(granted: Boolean) {
+        container.setCaptureConsent(granted)
     }
 
     fun startEnrollment() = enrollmentAction { container.enrollment.startEnrollment() }
@@ -60,6 +83,9 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
 
     fun labelAnomaly(vectorId: Long, ownerConfirmed: Boolean) = retrainAction {
         container.retrain.labelAnomaly(vectorId, ownerConfirmed)
+    }
+    fun labelAllPending(ownerConfirmed: Boolean) = retrainAction {
+        container.retrain.labelAllPendingAnomalies(ownerConfirmed)
     }
     fun retrainNow() = retrainAction { container.retrain.retrainNow() }
     fun setRetrainingEnabled(enabled: Boolean) = retrainAction { container.retrain.setEnabled(enabled) }
@@ -109,7 +135,10 @@ class StatusViewModel(val container: AppContainer) : ViewModel() {
         .flatMapLatest { since -> container.repository.vectorCountSince(since) }
         .stateIn(viewModelScope, sharing, 0L)
 
-    private val wallNow = MutableStateFlow(System.currentTimeMillis())
+    private companion object {
+        const val RECENT_SCORES_LIMIT = 60
+        const val ALERT_WINDOW_MILLIS = 10 * 60 * 1_000L
+    }
     val enrollmentElapsed = combine(enrollmentState, wallNow) { _, now ->
         (now - container.enrollment.enrollmentStartedAtMillis).coerceAtLeast(0)
     }.stateIn(viewModelScope, sharing, 0L)

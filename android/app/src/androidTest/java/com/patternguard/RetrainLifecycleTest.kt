@@ -138,6 +138,27 @@ class RetrainLifecycleTest {
         }
     }
 
+    @Test fun bulkLabelingMarksOnlyUnreviewedAlertsAndFlipsStrictEligibility() = runBlocking {
+        Fixture().use { f ->
+            f.baseline()
+            f.saveVectors(300..314)
+            (300..309).forEach { f.alert(it) } // 10 alerts, 5 non-alert vectors
+            val intruderId = f.db.captureDao().vector(f.name, 300 * 30_000_000_000L, 301 * 30_000_000_000L)!!.id
+            f.repository.labelVectors(listOf(intruderId), RetrainManager.LABEL_INTRUDER)
+            val retrain = f.retrain()
+            assertEquals(9, retrain.labelAllPendingAnomalies(ownerConfirmed = true))
+            // Already-labeled INTRUDER and non-alert windows are untouched.
+            val vectors = f.repository.vectorsSince(0)
+            assertEquals(RetrainManager.LABEL_INTRUDER, vectors.single { it.id == intruderId }.ownerLabel)
+            assertEquals(9, vectors.count { it.ownerLabel == RetrainManager.LABEL_OWNER })
+            assertEquals(305, vectors.count { it.ownerLabel == null }) // 300 baseline + 5 non-alert
+            val result = retrain.retrain()
+            assertEquals(314, result.vectorsUsed) // NULL non-alert + 9 newly confirmed; INTRUDER stays out
+            assertEquals(1, result.excludedWindows)
+            assertEquals(0, retrain.labelAllPendingAnomalies(ownerConfirmed = true)) // nothing left to label
+        }
+    }
+
     @Test fun skipReasonsForDisabledNoBaselineEnrollingAndInsufficientData() = runBlocking {
         Fixture().use { f ->
             // No baseline yet.

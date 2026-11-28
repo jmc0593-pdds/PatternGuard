@@ -23,11 +23,15 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
     suspend fun vectorsSince(sinceMillis: Long) = dao.vectorsSince(sinceMillis)
     suspend fun insertScore(score: ScoreLogEntity) = dao.insertScore(score)
     val unreviewedAnomalyCount = dao.observeUnreviewedAnomalyCount()
+    val reviewedAnomalyCount = dao.observeReviewedAnomalyCount()
+    fun recentScores(limit: Int) = dao.observeRecentScores(limit)
     suspend fun retrainVectors(sinceMillis: Long, excludeUnreviewedAlerts: Boolean) =
         dao.retrainVectors(sinceMillis, excludeUnreviewedAlerts)
     suspend fun countVectorsSince(sinceMillis: Long) = dao.countVectorsSince(sinceMillis)
     suspend fun labelVectors(ids: List<Long>, label: String) = dao.labelVectors(ids, label)
+    suspend fun labelAllUnreviewedAlerts(label: String) = dao.labelAllUnreviewedAlerts(label)
     suspend fun unreviewedAnomalies(limit: Int = 50) = dao.unreviewedAnomalies(limit)
+    suspend fun reviewedAnomalies(limit: Int = 50) = dao.reviewedAnomalies(limit)
 
     /** Purges vectors, raw events, and scores. Used on baseline reset. */
     suspend fun purgeTrainingData() {

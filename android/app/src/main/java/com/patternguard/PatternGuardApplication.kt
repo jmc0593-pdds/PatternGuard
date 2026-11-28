@@ -9,6 +9,8 @@ import com.patternguard.data.PatternGuardDatabase
 import com.patternguard.extraction.CaptureClock
 import kotlinx.coroutines.*
 
+private const val KEY_CAPTURE_CONSENT = "capture_consent"
+
 class PatternGuardApplication : Application() {
     val container by lazy { AppContainer(this) }
     override fun onCreate() {
@@ -22,6 +24,13 @@ class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, PatternGuardDatabase::class.java, "motion.db")
         .addMigrations(com.patternguard.data.MIGRATION_1_2, com.patternguard.data.MIGRATION_2_3).build()
     val captureError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val uiPrefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    val captureConsent = kotlinx.coroutines.flow.MutableStateFlow(uiPrefs.getBoolean(KEY_CAPTURE_CONSENT, false))
+
+    fun setCaptureConsent(granted: Boolean) {
+        check(uiPrefs.edit().putBoolean(KEY_CAPTURE_CONSENT, granted).commit()) { "Could not save the capture consent" }
+        captureConsent.value = granted
+    }
     val repository = CaptureRepository(database)
     private val modelLifecycleMutex = kotlinx.coroutines.sync.Mutex()
     val modelStore = com.patternguard.model.ModelStore(java.io.File(context.filesDir, "model"))

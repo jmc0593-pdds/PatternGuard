@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.patternguard.enrollment.EnrollmentManager
+import com.patternguard.ui.EnrollmentScreen
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -11,14 +12,25 @@ import org.junit.Test
 class EnrollmentUiTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun screen(
+        state: EnrollmentManager.State,
+        vectors: Long,
+        elapsed: Long,
+        busy: Boolean = false,
+        startedAtMillis: Long = 0L,
+        onReset: () -> Unit = {},
+        onRecover: () -> Unit = {},
+    ): (@androidx.compose.runtime.Composable () -> Unit) = {
+        MaterialTheme {
+            EnrollmentScreen(state, vectors, elapsed, null, busy, null, startedAtMillis,
+                {}, {}, {}, onRecover, onReset, {})
+        }
+    }
+
     @Test fun resetRequiresExplicitConfirmationAndCanBeDismissed() {
         var resets = 0
-        compose.setContent {
-            MaterialTheme {
-                EnrollmentSection(EnrollmentManager.State.ACTIVE, 300, EnrollmentManager.MIN_DURATION_MILLIS,
-                    null, false, {}, {}, {}, { resets++ })
-            }
-        }
+        compose.setContent(screen(EnrollmentManager.State.ACTIVE, 300, EnrollmentManager.MIN_DURATION_MILLIS,
+            onReset = { resets++ }))
         compose.onNodeWithText("Reset baseline").performClick()
         compose.runOnIdle { assertEquals(0, resets) }
         compose.onNodeWithText("Keep data").performClick()
@@ -30,13 +42,8 @@ class EnrollmentUiTest {
 
     @Test fun recoveryRequiresConfirmationAndCanBeDismissed() {
         var recoveries = 0
-        compose.setContent {
-            MaterialTheme {
-                EnrollmentSection(EnrollmentManager.State.RECOVERY_REQUIRED, 300, EnrollmentManager.MIN_DURATION_MILLIS,
-                    null, false, {}, {}, {}, {}, startedAtMillis = 1_794_700_331_826L,
-                    onRecover = { recoveries++ })
-            }
-        }
+        compose.setContent(screen(EnrollmentManager.State.RECOVERY_REQUIRED, 300, EnrollmentManager.MIN_DURATION_MILLIS,
+            startedAtMillis = 1_794_700_331_826L, onRecover = { recoveries++ }))
         compose.onNodeWithText("Recover baseline").performClick()
         compose.runOnIdle { assertEquals(0, recoveries) }
         compose.onNodeWithText("Not now").performClick()
@@ -49,34 +56,20 @@ class EnrollmentUiTest {
     }
 
     @Test fun recoveryWithoutAnOriginalStartCannotRun() {
-        compose.setContent {
-            MaterialTheme {
-                EnrollmentSection(EnrollmentManager.State.RECOVERY_REQUIRED, 300, 0,
-                    null, false, {}, {}, {}, {})
-            }
-        }
+        compose.setContent(screen(EnrollmentManager.State.RECOVERY_REQUIRED, 300, 0))
         compose.onNodeWithText("Recover baseline").assertIsNotEnabled()
     }
 
     @Test fun checkingDoesNotExposeModelActions() {
-        compose.setContent {
-            MaterialTheme {
-                EnrollmentSection(EnrollmentManager.State.CHECKING, 300, 0,
-                    null, false, {}, {}, {}, {})
-            }
-        }
+        compose.setContent(screen(EnrollmentManager.State.CHECKING, 300, 0))
         compose.onNodeWithText("Recover baseline").assertDoesNotExist()
         compose.onNodeWithText("Start enrollment").assertDoesNotExist()
         compose.onNodeWithText("Recalibrate").assertDoesNotExist()
     }
 
     @Test fun busyEnrollmentCannotSubmitOrCancelAgain() {
-        compose.setContent {
-            MaterialTheme {
-                EnrollmentSection(EnrollmentManager.State.ENROLLING, 300, EnrollmentManager.MIN_DURATION_MILLIS,
-                    null, true, {}, {}, {}, {})
-            }
-        }
+        compose.setContent(screen(EnrollmentManager.State.ENROLLING, 300, EnrollmentManager.MIN_DURATION_MILLIS,
+            busy = true))
         compose.onNodeWithText("Finish enrollment").assertIsNotEnabled()
         compose.onNodeWithText("Cancel").assertIsNotEnabled()
     }

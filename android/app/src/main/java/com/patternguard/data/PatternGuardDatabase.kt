@@ -116,15 +116,34 @@ interface CaptureDao {
     @Query("UPDATE feature_vector SET ownerLabel = :label WHERE id IN (:ids)")
     suspend fun labelVectors(ids: List<Long>, label: String)
 
+    /** Labels every scored anomalous window still unreviewed. Returns rows changed. */
+    @Query(
+        "UPDATE feature_vector SET ownerLabel = :label WHERE ownerLabel IS NULL AND EXISTS (" +
+        "SELECT 1 FROM score_log s WHERE s.sessionId = feature_vector.sessionId " +
+        "AND s.windowStartNanos = feature_vector.windowStartNanos " +
+        "AND s.windowEndNanos = feature_vector.windowEndNanos AND s.alert = 1)"
+    )
+    suspend fun labelAllUnreviewedAlerts(label: String): Int
+
     /** Vectors scored anomalous and still unreviewed by the owner, newest first. */
     @Query(
-        "SELECT v.*, s.score AS score FROM feature_vector v INNER JOIN score_log s " +
+        "SELECT v.*, s.score AS score, s.threshold AS threshold FROM feature_vector v INNER JOIN score_log s " +
         "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
         "AND s.windowEndNanos = v.windowEndNanos " +
         "WHERE s.alert = 1 AND v.ownerLabel IS NULL " +
         "ORDER BY s.persistedAtMillis DESC, s.id DESC LIMIT :limit"
     )
     suspend fun unreviewedAnomalies(limit: Int): List<UnreviewedAnomaly>
+
+    /** Vectors scored anomalous and already labeled by the owner, newest first. */
+    @Query(
+        "SELECT v.*, s.score AS score, s.threshold AS threshold FROM feature_vector v INNER JOIN score_log s " +
+        "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
+        "AND s.windowEndNanos = v.windowEndNanos " +
+        "WHERE s.alert = 1 AND v.ownerLabel IS NOT NULL " +
+        "ORDER BY s.persistedAtMillis DESC, s.id DESC LIMIT :limit"
+    )
+    suspend fun reviewedAnomalies(limit: Int): List<UnreviewedAnomaly>
 
     @Query(
         "SELECT COUNT(*) FROM feature_vector v INNER JOIN score_log s " +
@@ -133,9 +152,19 @@ interface CaptureDao {
         "WHERE s.alert = 1 AND v.ownerLabel IS NULL"
     )
     fun observeUnreviewedAnomalyCount(): Flow<Long>
+
+    @Query(
+        "SELECT COUNT(*) FROM feature_vector v INNER JOIN score_log s " +
+        "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
+        "AND s.windowEndNanos = v.windowEndNanos " +
+        "WHERE s.alert = 1 AND v.ownerLabel IS NOT NULL"
+    )
+    fun observeReviewedAnomalyCount(): Flow<Long>
     @Insert suspend fun insertScore(score: ScoreLogEntity)
     @Query("SELECT * FROM score_log ORDER BY persistedAtMillis DESC, id DESC LIMIT 1")
     fun observeLatestScore(): Flow<ScoreLogEntity?>
+    @Query("SELECT * FROM score_log ORDER BY persistedAtMillis DESC, id DESC LIMIT :limit")
+    fun observeRecentScores(limit: Int): Flow<List<ScoreLogEntity>>
     @Query("DELETE FROM score_log") suspend fun deleteAllScores()
     @Query("DELETE FROM feature_vector") suspend fun deleteAllVectors()
     @Query("DELETE FROM raw_sensor_event") suspend fun deleteAllRaw()
@@ -152,6 +181,7 @@ interface CaptureDao {
 data class UnreviewedAnomaly(
     @Embedded val vector: FeatureVectorEntity,
     val score: Double,
+    val threshold: Double,
 )
 
 val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
