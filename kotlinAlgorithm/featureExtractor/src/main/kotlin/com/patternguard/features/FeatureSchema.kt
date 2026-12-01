@@ -3,7 +3,7 @@ package com.patternguard.features
 enum class FeatureSet { FULL, TOUCH_ONLY, MOTION_ONLY, SENSOR_ONLY }
 
 object FeatureSchema {
-    const val VERSION = "1.1.0"
+    const val VERSION = "1.2.0"
     const val VECTOR_LENGTH = 29
     val names: List<String> get() = listOf(
         "tap_count", "swipe_count", "scroll_count", "tap_mean_duration", "tap_std_duration",

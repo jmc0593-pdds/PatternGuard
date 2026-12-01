@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "status": "candidate",
-  "description": "Feature vector specification for the PatternGuard on-device feature extractor. Candidate design pending reference-case and HMOG validation.",
+  "description": "Feature vector specification for the PatternGuard on-device feature extractor. Candidate design pending reference-case and HMOG validation. Schema 1.2.0 defines accelerometer features over linear acceleration (gravity removed); schema 1.1.0 included gravity.",
   "window": {
     "duration_ms": 15000,
     "step_ms": 15000,

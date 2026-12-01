@@ -17,7 +17,7 @@ Application-level architecture for the implemented Android research prototype. N
 
 Touch capture, system-wide accessibility collection, usage statistics, an alert-log screen, anomaly notifications/hysteresis, and boot-start settings are not implemented. There is no blocking, locking, or autonomous reaction. The service notification describes capture, not an anomaly decision.
 
-The motion-only Android adapter does not reproduce HMOG's complete signal availability: `gesture_density` is not observed and remains zero, and raw Android acceleration includes gravity. Missing dimensions are labeled not observed, not evidence of normal behavior. Recognition quality, controlled handovers, cross-day generalization, and battery/resource cost remain pending independent real-device evaluation.
+The motion-only Android adapter does not reproduce HMOG's complete signal availability: `gesture_density` is not observed and remains zero. Since schema 1.2.0 the accelerometer channel captures `TYPE_LINEAR_ACCELERATION` (gravity removed), matching the HMOG signal contract; vectors and models recorded under 1.1.0 included gravity and are invalidated by schema-version checks. Missing dimensions are labeled not observed, not evidence of normal behavior. Recognition quality, controlled handovers, cross-day generalization, and battery/resource cost remain pending independent real-device evaluation.
 
 ## Provisional implementation settings
 
@@ -25,7 +25,7 @@ The motion-only Android adapter does not reproduce HMOG's complete signal availa
 |---|---|---|
 | Window | 30,000 ms, non-overlapping | Experimental candidate |
 | Model projection | 17 inputs, extraction indices 12–28 | Experimental candidate |
-| Extraction schema | 29 values, version 1.1.0 | Candidate contract |
+| Extraction schema | 29 values, version 1.2.0 (linear acceleration) | Candidate contract |
 | Operating point | `fpr_05`, strict `score > threshold` | Calibration target, not a deployment guarantee |
 
 The Python HMOG selection motivated these settings; it does not validate Android recognition performance. No schema, projection, duration, or retention changes are part of the model-reliability work.

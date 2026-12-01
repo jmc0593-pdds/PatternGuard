@@ -35,7 +35,7 @@ class MotionSensorSource(private val manager: SensorManager) : SensorEventListen
     }
     override fun onSensorChanged(event: SensorEvent) {
         val kind = when (event.sensor.type) {
-            Sensor.TYPE_ACCELEROMETER -> SensorKind.ACCEL
+            Sensor.TYPE_LINEAR_ACCELERATION -> SensorKind.ACCEL
             Sensor.TYPE_GYROSCOPE -> SensorKind.GYRO
             else -> return
         }
@@ -44,7 +44,7 @@ class MotionSensorSource(private val manager: SensorManager) : SensorEventListen
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     override fun onFlushCompleted(sensor: Sensor?) = Unit
 
-    private fun type(kind: SensorKind) = if (kind == SensorKind.ACCEL) Sensor.TYPE_ACCELEROMETER else Sensor.TYPE_GYROSCOPE
+    private fun type(kind: SensorKind) = if (kind == SensorKind.ACCEL) Sensor.TYPE_LINEAR_ACCELERATION else Sensor.TYPE_GYROSCOPE
     companion object {
         fun copySample(session: String, timestamp: Long, kind: SensorKind, values: FloatArray, millis: Long) =
             RawSensorEventEntity(sessionId = session, timestampNanos = timestamp, kind = kind.name,

@@ -123,7 +123,7 @@ End_X, End_Y, End_pressure, End_size, Speed_X, Speed_Y, Phone_orientation`
 | HMOG file | Internal entity | Notes |
 |---|---|---|
 | `TouchEvent.csv` | `RawTouchEvent` | `EventTime` (ms, boot-relative) → `timestamp`; `ActionID` 0/5→DOWN, 1/6→UP, 2→MOVE; `Pressure`/`Contact_size` kept unclipped; `PointerID` → `pointer_id` |
-| `Accelerometer.csv` | `RawSensorEvent` type=ACCEL | `EventTime` (ns) → ms; X,Y,Z used as-is (gravity already removed by HMOG — deviation from the Android contract, which includes gravity) |
+| `Accelerometer.csv` | `RawSensorEvent` type=ACCEL | `EventTime` (ns) → ms; X,Y,Z used as-is (gravity already removed by HMOG — matches the Android contract since schema 1.2.0, which captures `TYPE_LINEAR_ACCELERATION`) |
 | `Gyroscope.csv` | `RawSensorEvent` type=GYRO | Same timestamp handling |
 | `Activity.csv` | session metadata | `TaskID`/`Gesture_scenario` → session/task identity |
 | `StrokeEvent.csv`, `ScrollEvent.csv`, `OneFingerTouchEvent.csv` | cross-check only | Pre-segmented gestures; the prototype re-derives gestures from `TouchEvent.csv` to mirror the Android detector |
@@ -132,8 +132,10 @@ End_X, End_Y, End_pressure, End_size, Speed_X, Speed_Y, Phone_orientation`
 ## Known caveats
 
 - **Accelerometer is linear acceleration** (gravity removed by the HMOG
-  collector). The Android contract assumes gravity included; document this
-  when comparing to on-device data.
+  collector). The Android capture contract was updated in schema 1.2.0 to
+  `TYPE_LINEAR_ACCELERATION` (gravity removed) so both sides now agree.
+  Vectors and models recorded under schema 1.1.0 included gravity and are not
+  comparable; schema-version validation refuses them at retraining time.
 - **Multi-touch**: `Pointer_count=2` events occur in pinch sessions; the
   gesture detector segments per `PointerID` like Android `MotionEvent`.
 - **Sampling rates differ from Android target rates**; statistics are

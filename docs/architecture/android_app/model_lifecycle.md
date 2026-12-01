@@ -9,7 +9,7 @@ A single logical file `filesDir/model/baseline.json` is written using Android `A
 ```jsonc
 {
   "format_version": 1,
-  "extraction_schema_version": "1.1.0",
+  "extraction_schema_version": "1.2.0",
   "window_ms": 30000,
   "model_input": {
     "feature_set": "motion_only",
@@ -46,7 +46,7 @@ A single logical file `filesDir/model/baseline.json` is written using Android `A
 | Field | Rule |
 |---|---|
 | `format_version` | Reject file if major version unsupported |
-| `extraction_schema_version` | Must equal the app's schema version; mismatch ⇒ refuse to load, prompt recalibration |
+| `extraction_schema_version` | Must equal the app's schema version; mismatch ⇒ refuse to load, prompt recalibration. Version 1.2.0 changed the accelerometer signal to linear acceleration (gravity removed); artifacts and stored vectors produced under 1.1.0 included gravity and are rejected |
 | `window_ms` | Must equal `WINDOW_MS`; vectors from different durations are not interchangeable |
 | `model_input` | Feature set, indices, and ordered names must match the configured 17-input projection |
 

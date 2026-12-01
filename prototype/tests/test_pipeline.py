@@ -55,3 +55,48 @@ def test_cached_vectors_retain_session_identity_and_fingerprint(tmp_path, monkey
     np.testing.assert_array_equal(X, second[0])
     pd.testing.assert_frame_equal(meta, second[1])
     assert provenance == second[3]
+
+
+def _single_session(data_dir, calls):
+    from src import loader
+    def factory(*a, **kw):
+        calls.append(1)
+        return iter([loader.SessionData(
+            loader.SessionId("a", "a_session_1", "1", "sit"),
+            pd.DataFrame(),
+            pd.DataFrame({"timestamp": [0., 10000., 20000.],
+                          "x": [1., 1., 1.], "y": [0., 0., 0.], "z": [0., 0., 0.]}),
+            pd.DataFrame())])
+    return factory
+
+
+def test_source_change_invalidates_vector_cache(tmp_path, monkeypatch):
+    """A changed source archive fingerprint must force re-extraction, not reuse."""
+    from src import loader
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(b"v1")
+    calls = []
+    monkeypatch.setattr(loader, "iter_sessions_lazy", _single_session(tmp_path, calls))
+    run.build_dataset(tmp_path, 10000)
+    assert len(calls) == 1
+    archive.write_bytes(b"v2-larger")
+    run.build_dataset(tmp_path, 10000)
+    assert len(calls) == 2
+
+
+def test_corrupt_cache_metadata_raises_instead_of_silent_reuse(tmp_path, monkeypatch):
+    from src import loader
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(b"v1")
+    calls = []
+    monkeypatch.setattr(loader, "iter_sessions_lazy", _single_session(tmp_path, calls))
+    run.build_dataset(tmp_path, 10000)
+    fingerprint = run.dataset_fingerprint(tmp_path, 10000)["fingerprint"]
+    cache = tmp_path / "cache" / "vectors_v2" / f"{fingerprint}.npz"
+    np.savez_compressed(cache, X=np.zeros((1, 29)),
+                        metadata=json.dumps({"provenance": {"forged": True}}))
+    with pytest.raises(ValueError, match="provenance"):
+        run.build_dataset(tmp_path, 10000)
+    np.savez_compressed(cache, X=np.zeros((1, 29)), metadata="not-json{")
+    with pytest.raises(Exception):
+        run.build_dataset(tmp_path, 10000)

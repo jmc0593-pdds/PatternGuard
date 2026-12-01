@@ -26,7 +26,7 @@ For N valid scalar observations x_i:
 
 ### Sensors
 
-Each valid sample contributes equally; no time weighting or interpolation is applied. A sample is valid only if its timestamp belongs to the capture session and all three axes are finite. Compute axis means/std over these samples. For each sample compute `m_i = sqrt(x_i² + y_i² + z_i²)`; magnitude features are `max(m)` and `std(m)`, not the magnitude of axis aggregates. Units are m/s² for accelerometer and rad/s for gyroscope. Accelerometer values include gravity unless a future version explicitly changes the signal contract.
+Each valid sample contributes equally; no time weighting or interpolation is applied. A sample is valid only if its timestamp belongs to the capture session and all three axes are finite. Compute axis means/std over these samples. For each sample compute `m_i = sqrt(x_i² + y_i² + z_i²)`; magnitude features are `max(m)` and `std(m)`, not the magnitude of axis aggregates. Units are m/s² for accelerometer and rad/s for gyroscope. Since schema version 1.2.0 the accelerometer signal is **linear acceleration (gravity removed)**, matching the HMOG `Accelerometer.csv` contract; on Android it maps to `TYPE_LINEAR_ACCELERATION`. Earlier versions captured raw accelerometer values including gravity.
 
 Irregular sampling can bias sample-weighted statistics; do not claim sampling-rate invariance. Record sample counts as diagnostic metadata, outside the 29 values.
 

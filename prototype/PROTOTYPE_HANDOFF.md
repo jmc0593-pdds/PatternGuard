@@ -59,13 +59,20 @@ Both `output/` and HMOG data/caches are Git-ignored. A fresh clone will not cont
 
 ### Priority 1: Close engineering and reproducibility gaps
 
-- [ ] Add an end-to-end synthetic CLI test covering extraction, partitioning, calibration selection, contract export, final reporting, and the nonempty-output-directory guard.
-- [ ] Extend the existing test-data-independence test to the runner itself: changing only held-out feature values must not change the selected configuration or calibrated thresholds.
-- [ ] Add tests for stale vector caches, provenance changes, malformed metadata, missing subgroups, oracle-threshold fallback, and aggregate/report regeneration.
-- [ ] Strengthen provenance. Vector fingerprints hash loader/aggregator/features/gesture code and archive name/size/mtime, but do not hash `run.py` extraction logic or the dataset contents. Record evaluation/reporting code revisions or hashes too. Version changes to extraction logic explicitly and review parsed-session cache invalidation as well as vector-cache invalidation.
-- [ ] Review legacy paths retained in `run.py`, `evaluator.py`, and `subgroup_eval.py`. The new CLI uses the session-based protocol, but older helpers remain available. Clearly separate or retire them without silently changing historical experiment definitions.
+Closed 2026-11-30 (test suite now 36 tests, all passing):
+
+- [x] End-to-end synthetic CLI test — `tests/test_cli_e2e.py` covers extraction, partitioning, calibration selection, contract export, subgroup/test reporting, and the nonempty-output-directory guard.
+- [x] Runner-level test-data independence — `test_selection_is_deterministic_and_test_data_independent` varies only test-partition session data and asserts identical selection and calibrated thresholds.
+- [x] Stale vector cache and corrupt/mismatched cache-metadata tests — `test_source_change_invalidates_vector_cache`, `test_corrupt_cache_metadata_raises_instead_of_silent_reuse` (archive fingerprint changes force re-extraction; forged/malformed metadata raises).
+- [x] Provenance strengthened — `dataset_fingerprint` now hashes `evaluator.py`, `subgroup_eval.py`, and `run.py` alongside the extraction modules. Caveat retained: raw archive *contents* are still not hashed (name/size/mtime only).
+- [x] Legacy paths retired — `_legacy_main`/`build_subject_vectors` removed from `run.py`; the 70/30 `evaluate_subject`/`evaluate_all`/`SubjectResult` protocol removed from `evaluator.py` (module docstring records the retirement). `subgroup_eval.py` report regeneration remains supported.
+- [x] `README.md` and `python_prototype.md` updated to the session-based protocol, `validation_v2_*` output layout, and current commands.
+
+Still open:
+
+- [ ] Tests for missing subgroups, oracle-threshold fallback (`--oracle-mitigations`), and aggregate/report regeneration edge cases.
 - [ ] Improve run observability: durable progress logs, current subject/window/configuration, explicit failed/interrupted status, and validated checkpoint/resume behavior. Do not interpret a manually maintained task indicator as a live process monitor.
-- [ ] Update the existing `README.md` and `python_prototype.md` to match the new protocol. They still describe historical metrics, three feature subsets, and older output locations/commands. Do not run the old example with `--out-dir output` against the populated historical directory.
+- [ ] Review parsed-session (pickle) cache invalidation with the same rigor applied to the vector cache.
 - [ ] Review and commit the implementation, tests, and handoff after checking the diff. No commit or push has been made automatically.
 
 ### Priority 2: Improve evaluation before making stronger claims
@@ -87,7 +94,7 @@ The project description explicitly requires a from-scratch pure Kotlin Isolation
 - [ ] Prepare small deterministic Python reference fixtures for fixed trees and inputs. Test model correctness separately from biometric recognition quality. Equal seeds across Kotlin and scikit-learn do not guarantee identical random forests.
 - [x] Specify score orientation and threshold semantics. Kotlin/Android use an anomaly score in `(0,1]`, higher is more anomalous, with strict `score > threshold`; it is not the probability that the current user is the owner.
 - [x] Port the extractor with the existing numerical reference cases and explicit feature order. `kotlinAlgorithm/featureExtractor` implements the numerical bridge. The 30-second/17-input configuration remains provisional, not an approved final schema; Android source availability still differs from HMOG.
-- [ ] Resolve the signal mismatch before claiming equivalence: HMOG acceleration excludes gravity, whereas the current Android contract includes it. Do not invent a missing gravity component in HMOG.
+- [x] Resolve the signal mismatch before claiming equivalence: resolved capture-side on 2026-11-30 — the Android accelerometer channel now maps to `TYPE_LINEAR_ACCELERATION` (gravity removed), matching HMOG. Schema bumped to 1.2.0 so prior gravity-inclusive artifacts/vectors are rejected and require re-enrollment. Residual caveat: linear acceleration is a vendor-fused virtual sensor; see `docs/results/signal-contract-gravity-2026-11-30.md`.
 - [x] Build an internal-app observation-mode prototype with local enrollment/calibration and protected storage. Android now implements motion capture, validated atomic model persistence, lazy scoring, and score logs. Synthetic checks on the `PatternGuard` API-36 emulator passed 18 focused instrumented tests; see `docs/architecture/android_app/testing.md` for commands, run identity, and limits. This does not complete physical-device model acceptance or the independent pilot evaluation below.
 - [ ] Collect consented, independent sessions across days/devices and controlled handovers; measure battery, CPU, memory, false alerts per session, and detection delay.
 - [ ] Defer autonomous blocking and unverified automatic profile updates until the complete policy is validated. Preserve a conventional authentication/recovery path.

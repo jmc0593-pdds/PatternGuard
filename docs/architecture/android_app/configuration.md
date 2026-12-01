@@ -8,7 +8,7 @@ Current constants are owned by `extraction.GuardConfig` (30-second windows, two-
 |---|---|---|---|
 | `WINDOW_MS` | `30_000` | Provisional (experimental winner) | `model_contract.json` |
 | `WINDOW_STEP_MS` | `30_000` (no overlap) | Candidate | `windowing.md` |
-| `EXTRACTION_SCHEMA_VERSION` | `"1.1.0"` | Candidate contract | `feature_vector_spec.json` |
+| `EXTRACTION_SCHEMA_VERSION` | `"1.2.0"` (accel = linear acceleration, gravity removed) | Candidate contract | `feature_vector_spec.json` |
 | `VECTOR_LENGTH` | 29 | Candidate | `feature_schema.md` |
 | `MODEL_INPUT_INDICES` | `[12..28]` (17 dims) | Provisional | `model_contract.json` `model_input` |
 | `GESTURE_THRESHOLDS` | `GestureThresholds()` defaults | Candidate | `CaptureEvents.kt` |

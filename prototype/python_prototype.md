@@ -8,9 +8,13 @@ The canonical statistical contract — formulas, quality rules, and reference ca
 
 1. Confirm that the chosen signals (touch + motion) can separate an owner from other users.
 2. Compare three candidate window sizes: **10 s**, **15 s**, and **30 s** — each is a separate training/evaluation configuration; their vectors are never mixed.
-3. Compare feature subsets: **full schema**, **touch-only**, and **motion-only**.
-4. Produce a frozen feature schema that the Kotlin implementation will follow.
+3. Compare feature subsets: **full**, **touch_only**, **motion_only**, and **sensor_only**.
+4. Produce a candidate feature schema that the Kotlin implementation will follow.
 5. Detect obvious flaws in gesture classification thresholds or feature definitions early.
+
+The comparison completed with protocol `session-balanced-v2` (see below);
+**30 s / `motion_only` (17 inputs)** was selected on calibration data as the
+provisional implementation default — a candidate, not production approval.
 
 ## Dataset
 
@@ -47,12 +51,12 @@ prototype/
 │   ├── gesture_detector.py # same heuristics as the Android detector
 │   ├── aggregator.py      # builds FeatureVector rows from windows
 │   ├── features.py        # full feature schema
-│   ├── evaluator.py       # train Isolation Forest, compute metrics
-│   └── run.py             # end-to-end script
-└── output/
-    ├── window_comparison.csv
-    ├── feature_importance.csv
-    └── frozen_schema.json
+│   ├── evaluator.py       # session partition, calibration, scoring
+│   ├── subgroup_eval.py   # subgroup reports for completed runs
+│   ├── export_iforest_fixture.py # sklearn → Kotlin parity fixture
+│   └── run.py             # end-to-end session-based runner
+├── tests/                 # reference cases + unit/e2e tests
+└── output/                # git-ignored validation_v2_* run directories
 ```
 
 ## Methodology
@@ -105,76 +109,78 @@ aggregator.build_vectors(touch_df, accel_df, gyro_df, gesture_df,
 
 Returns a matrix `X` of shape `(n_windows, 29)` and a label `y` per window, computed exactly per [`feature_schema.md`](../docs/architecture/window_statistics/feature_schema.md): population standard deviation, equal weight per gesture, per-sample magnitudes, integer counts, and `gesture_density` as the only duration-normalized value.
 
-### 4. Evaluate with Isolation Forest
+### 4. Evaluate with Isolation Forest — session-balanced protocol (v2)
 
-For each subject `s` in HMOG:
+Per subject, sessions are partitioned deterministically into disjoint blocks:
+**12 train / 6 calibration / 6 test**, with each task/context combination
+contributing two training, one calibration, and one test repetition
+(`evaluator.session_partition`). Subjects without 24 distinct qualifying
+sessions are explicitly excluded.
 
-- Treat all sessions of `s` as **owner** data.
-- Treat all sessions of all other subjects as **intruder** data.
-- Train a `sklearn.ensemble.IsolationForest` on 70 % of the owner's vectors.
-- Score the remaining 30 % of owner vectors and 100 % of intruder vectors.
-- Compute ROC AUC and the false positive rate at a chosen working point.
+- Train `sklearn.ensemble.IsolationForest` on the owner's **train** sessions only.
+- Calibrate owner thresholds on the owner's **calibration** sessions at target
+  FPRs 1 % and 5 % (`fpr_01`, `fpr_05`), higher-quantile rule, strict
+  `score > threshold`.
+- Select the winning (window, feature set) on **calibration** metrics only —
+  intruder TPR, then AUC, then simpler/lower-dimensional configurations.
+- Evaluate the frozen selection once on **reserved test** sessions; test data
+  never influences training, thresholds, or selection.
 
 ```python
 from sklearn.ensemble import IsolationForest
 
 model = IsolationForest(contamination=0.05, random_state=42)
-model.fit(owner_train)
+model.fit(owner_train_sessions)
 
-owner_scores = -model.decision_function(owner_test)
-intruder_scores = -model.decision_function(intruders)
+scores = -model.decision_function(vectors)
+alert = scores > calibrated_threshold
 ```
 
 ### 5. Compare configurations
 
-Run the evaluator for:
-
 - `window_size_ms` ∈ `{10_000, 15_000, 30_000}`
-- `feature_set` ∈ `{full, touch_only, motion_only}`
+- `feature_set` ∈ `{full, touch_only, motion_only, sensor_only}`
 
-Collect the following metrics for each combination:
+## Expected output — `output/validation_v2_<run_id>/`
 
-| Metric | Description |
-|---|---|
-| `mean_auc` | Mean ROC AUC across all owner subjects |
-| `std_auc` | Std. dev. of ROC AUC |
-| `fpr_5pct` | False positive rate on owner data at a 5 % intruder-detection threshold |
-| `vector_length` | Number of dimensions |
-| `vectors_per_minute` | How many vectors are produced per minute of data |
+The runner refuses a nonempty `--out-dir`; each run is a new timestamped
+directory containing:
 
-## Expected output
+- `manifest.json` — versions, parameters, dataset fingerprints, coverage
+  exclusions, limitations, completion status.
+- `session_split.csv`, `coverage.csv`, `excluded_sessions.csv`,
+  `session_coverage_<window>.json` — partition and coverage audit.
+- `calibration_comparison.csv`, `calibration_per_owner_*.csv`,
+  `calibration_summary_*.csv` — development metrics for all configurations.
+- `selection.json` — calibration-only winner.
+- `model_contract.json` — extraction schema, 17-input order, owner thresholds.
+- `feature_importance.csv` — calibration permutation importance.
+- `test_per_owner.csv`, `test_summary.csv`, `test_report.md`, `test_gaps.json`,
+  `test_session_diagnostics.csv`, `test_session_summary.csv` — reserved-test
+  results and diagnostics.
 
-### `window_comparison.csv`
+`output/` is git-ignored; preserve approved aggregates separately, never raw
+HMOG data or caches.
 
-```csv
-window_ms,feature_set,mean_auc,std_auc,fpr_5pct,vector_length,vectors_per_minute
-10000,full,...
-15000,full,...
-30000,full,...
-15000,touch_only,...
-15000,motion_only,...
-```
+### `model_contract.json`
 
-### `frozen_schema.json`
-
-A copy of [`feature_vector_spec.json`](../docs/architecture/window_statistics/feature_vector_spec.json) with the final chosen window size and `status: "frozen"`. It becomes the contract for the Kotlin implementation.
+Machine-readable candidate contract: extraction schema, the selected model
+input order, and per-owner thresholds. Replaces the retired
+`frozen_schema.json` flow — the output is a *candidate*, never an automatic
+production approval.
 
 ## Decision criteria
 
-Choose the configuration that:
-
-1. Maximizes ROC AUC.
-2. Keeps the false positive rate on owner data below 5 %.
-3. Keeps vector dimensionality low (≤ 30).
-4. Produces enough vectors per minute to allow quick anomaly detection.
-
-If two configurations are close, prefer the simpler one (fewer dimensions, longer window) for better on-device efficiency.
+The selection rule is fixed in code (`select_configuration`): maximize
+calibration intruder TPR at the `fpr_05` operating point; break ties by AUC,
+fewer dimensions, longer window, then name. A calibration FPR target is not a
+guaranteed test FPR, and window-level metrics are not lockout rates.
 
 ## Deliverables
 
-1. `window_comparison.csv` with all evaluated configurations.
-2. `frozen_schema.json` containing the chosen window size and feature list.
-3. A short report (≤ 2 pages) explaining the winner and any surprises.
+1. A completed `validation_v2_*` run directory (manifest `status: complete`).
+2. `model_contract.json` as the candidate extraction/model contract.
+3. Subgroup reports and session diagnostics for the reserved test partition.
 
 ## Risks and mitigations
 
@@ -187,9 +193,8 @@ If two configurations are close, prefer the simpler one (fewer dimensions, longe
 
 ## After validation
 
-Once `frozen_schema.json` is approved:
+With the candidate contract selected:
 
-1. Update [`feature_schema.md`](../docs/architecture/window_statistics/feature_schema.md) if any changes were made.
-2. Update [`feature_vector_spec.json`](../docs/architecture/window_statistics/feature_vector_spec.json).
-3. Port the validated `gesture_detector.py` and `aggregator.py` logic to Kotlin.
-4. Remove the HMOG dataset from the development machine (per DAT-04 retention rules).
+1. Keep [`feature_schema.md`](../docs/architecture/window_statistics/feature_schema.md) and [`feature_vector_spec.json`](../docs/architecture/window_statistics/feature_vector_spec.json) in sync with any schema changes (e.g., schema 1.2.0 made accelerometer features linear acceleration / gravity-removed).
+2. Port the validated `gesture_detector.py` and `aggregator.py` logic to Kotlin — done in `kotlinAlgorithm/`; `export_iforest_fixture.py` additionally verifies the Kotlin Isolation Forest port numerically against sklearn fixtures.
+3. Remove the HMOG dataset from the development machine when validation is finished (per DAT-04 retention rules; deletion is a separate approved action).

@@ -16,10 +16,15 @@ Rationale (do not re-litigate without new evidence):
 
 ## Remaining capstone work (current gap list)
 
-- Multi-subject pilot on the physical phone: 2-3 consented intruder sessions, label windows as INTRUDER, measure TPR and time-to-detection (advisor feedback requires multiple impostors, not one).
-- Battery/CPU/memory measurement of the monitoring service during sustained capture.
-- Deterministic Python reference fixtures to numerically verify the Kotlin Isolation Forest port.
-- Resolve HMOG-vs-Android gravity mismatch before claiming extractor equivalence (HMOG acceleration excludes gravity; Android includes it).
+Closed since 2026-11-29/30 (kept for traceability — do not reopen without new evidence):
+
+- ~~Multi-subject pilot~~ — exploratory three-participant pilot documented in `docs/results/physical-device-pilot-2026-11-28.md`.
+- ~~Battery/CPU/memory measurement~~ — `docs/results/resource-measurements-2026-11-29.md` + `battery-discharge-2026-11-30.md`; owner accepted the preliminary results as sufficient.
+- ~~Kotlin Isolation Forest fixtures~~ — `docs/results/iforest-python-parity-2026-11-30.md`; scoring parity vs sklearn within ~3e-12.
+- ~~Gravity mismatch~~ — resolved capture-side: ACCEL now maps to `TYPE_LINEAR_ACCELERATION` (schema 1.2.0); see `docs/results/signal-contract-gravity-2026-11-30.md`. Sensor availability verified on Pixel 8 and the PatternGuard AVD (2026-12-01). Still requires device re-enrollment (user-approved reset pending).
+
+Still open:
+
 - Final governance dossier for the project (only template/example exist in `docs/artifacts/final/`).
 - Final presentation/demo.
-- Prototype Python debt: end-to-end CLI test, refresh `README.md`/`python_prototype.md` to the session-based protocol, commit pending work.
+- Prototype Python debt: end-to-end CLI test, refresh `README.md`/`python_prototype.md` to the session-based protocol, commit pending work. (In progress 2026-11-30.)

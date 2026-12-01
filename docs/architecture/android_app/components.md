@@ -6,7 +6,7 @@ Current Android runtime wiring; numerical behavior is owned by the `kotlinAlgori
 
 - A user-started `specialUse` foreground service owns motion listeners, buffering, extraction, and a persistent capture notification with Stop action.
 - `START_STICKY` allows Android-controlled process recovery with a new session; it does not guarantee restart after force-stop or reboot. No boot receiver is implemented.
-- `TYPE_ACCELEROMETER` and `TYPE_GYROSCOPE` use `SENSOR_DELAY_GAME`. Callbacks copy values and preserve `SensorEvent.timestamp` nanoseconds.
+- `TYPE_LINEAR_ACCELERATION` and `TYPE_GYROSCOPE` use `SENSOR_DELAY_GAME`. The accelerometer channel delivers gravity-free linear acceleration (schema ≥1.2.0, matching HMOG). Callbacks copy values and preserve `SensorEvent.timestamp` nanoseconds.
 - A bounded channel (4096 samples), batches of 256, and serialized processing avoid blocking sensor callbacks. Dropped/late/invalid/initial-partial samples are counted.
 - Session identity combines wall-clock milliseconds, monotonic start nanoseconds, and a UUID. Sessions never mix.
 - No wake lock is held. Screen-off delivery and batching are device-specific; nominal sampling is not a measured delivery guarantee.

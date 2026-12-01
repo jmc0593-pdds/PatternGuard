@@ -46,7 +46,7 @@ This document describes the end-to-end flow from raw Android events to a feature
 
 The `ForegroundService` registers listeners for:
 
-- `Sensor.TYPE_ACCELEROMETER`
+- `Sensor.TYPE_LINEAR_ACCELERATION` (gravity removed; matches the HMOG signal contract since schema 1.2.0)
 - `Sensor.TYPE_GYROSCOPE`
 
 Each `onSensorChanged` callback writes a `RawSensorEvent` row to Room. The timestamp used is `event.timestamp` (sensor time in nanoseconds) or `SystemClock.elapsedRealtimeNanos()` if needed for consistency. Every event is tagged with the current capture-session identity so samples are never mixed across reboots or service restarts.

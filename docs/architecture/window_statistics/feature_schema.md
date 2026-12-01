@@ -35,7 +35,7 @@ Computed over completed gestures assigned to the window; every gesture has equal
 
 ### Motion sensor features (16 dimensions)
 
-All values are computed over the valid accelerometer or gyroscope samples that fall inside the window. Magnitudes are computed per sample as `sqrt(x²+y²+z²)` before taking max/std.
+All values are computed over the valid accelerometer or gyroscope samples that fall inside the window. Magnitudes are computed per sample as `sqrt(x²+y²+z²)` before taking max/std. Since schema version 1.2.0, accelerometer features describe **linear acceleration with gravity removed** (Android `TYPE_LINEAR_ACCELERATION`, consistent with HMOG); earlier versions included gravity.
 
 | # | Name | Type | Unit | Source | Description |
 |---|---|---|---|---|---|
