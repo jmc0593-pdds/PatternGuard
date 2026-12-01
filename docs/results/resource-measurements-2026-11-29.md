@@ -84,6 +84,6 @@ To repeat the protocol, explicitly select the authorized device and condition; c
 
 ## Completion status and next step
 
-The preliminary short CPU/memory comparison is documented. **Sustained resource evaluation remains incomplete**, especially battery discharge measurement.
+The preliminary short CPU/memory comparison is documented. The pending battery-discharge measurement was subsequently performed; see `battery-discharge-2026-11-30.md` for the paired enabled/disabled idle-discharge result (enabled drained ~0.6 percentage points/hour faster, a preliminary single-pair observation). The owner accepted these results as sufficient for the monitoring-overhead scope item on 2026-11-30.
 
-Next, agree on comparable enabled/disabled periods with the phone physically disconnected from charging, record duration and operating conditions, and collect matched battery readings. Repeat CPU/memory sampling under better-controlled conditions if a stronger service-overhead claim is required. This report does not require or recommend model tuning.
+Repeat CPU/memory sampling under better-controlled conditions only if a stronger service-overhead claim is required. This report does not require or recommend model tuning.

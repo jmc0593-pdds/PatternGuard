@@ -18,6 +18,7 @@ repositories {
 dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation(libs.junit.jupiter.engine)
+    testImplementation(libs.org.json)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

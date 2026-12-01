@@ -6,6 +6,7 @@ jmh = "1.37"
 commons-math3 = "3.6.1"
 guava = "33.5.0-jre"
 junit-jupiter-engine = "6.0.1"
+orgjson = "20250517"
 
 [libraries]
 jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
@@ -13,6 +14,7 @@ jmh-generator = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.r
 commons-math3 = { module = "org.apache.commons:commons-math3", version.ref = "commons-math3" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit-jupiter-engine" }
+org-json = { module = "org.json:json", version.ref = "orgjson" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version = "2.4.10" }
