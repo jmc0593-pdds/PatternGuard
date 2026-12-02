@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PatternGuard — Continuous Recognition of the Primary User on Android</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #0f4c81;
+      --accent: #00c6a7;
+      --accent-2: #7b2ff7;
+      --warn: #f7b32b;
+      --bg: #0b1120;
+      --panel: rgba(255, 255, 255, 0.07);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --radius: 22px;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Ambient background */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(0, 198, 167, 0.18), transparent 35%),
+        radial-gradient(circle at 85% 80%, rgba(123, 47, 247, 0.16), transparent 35%),
+        linear-gradient(135deg, #0b1120 0%, #0f172a 100%);
+    }
+
+    .grid {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      opacity: 0.08;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.15) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.15) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at center, black 0%, transparent 80%);
+    }
+
+    #deck {
+      width: min(1200px, 92vw);
+      aspect-ratio: 16 / 9;
+      max-height: 90vh;
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius);
+      background: linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
+      box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,0.1);
+      backdrop-filter: blur(14px);
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: clamp(32px, 4vw, 64px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(40px) scale(0.98);
+      transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .slide.active {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(0) scale(1);
+      z-index: 2;
+    }
+
+    .slide.prev {
+      transform: translateX(-40px) scale(0.98);
+      opacity: 0;
+      z-index: 1;
+    }
+
+    /* Typography */
+    h1 {
+      font-size: clamp(2.2rem, 4vw, 3.6rem);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      background: linear-gradient(90deg, #fff 30%, #7ee9f7 70%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    h2 {
+      font-size: clamp(1.6rem, 3vw, 2.6rem);
+      font-weight: 700;
+      margin-bottom: 1rem;
+      color: var(--accent);
+      letter-spacing: -0.02em;
+    }
+
+    h3 {
+      font-size: clamp(1.1rem, 1.6vw, 1.5rem);
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    p, li {
+      font-size: clamp(1rem, 1.5vw, 1.35rem);
+      line-height: 1.55;
+      color: var(--text);
+    }
+
+    .subtitle {
+      font-size: clamp(1.1rem, 2vw, 1.6rem);
+      font-weight: 300;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+
+    .meta {
+      margin-top: 1.5rem;
+      font-size: clamp(0.95rem, 1.3vw, 1.15rem);
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(0, 198, 167, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(0, 198, 167, 0.25);
+      margin-bottom: 1rem;
+    }
+
+    /* Layout helpers */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(24px, 3vw, 48px);
+      align-items: center;
+    }
+
+    .center {
+      text-align: center;
+      align-items: center;
+    }
+
+    .big-number {
+      font-size: clamp(3rem, 7vw, 6.5rem);
+      font-weight: 800;
+      line-height: 1;
+      background: linear-gradient(180deg, #00c6a7, #2d8bf7);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Cards */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: clamp(14px, 1.6vw, 24px);
+      margin-top: 1rem;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: clamp(16px, 1.8vw, 26px);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.2);
+      transition: transform 0.25s ease, border-color 0.25s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(0, 198, 167, 0.45);
+    }
+
+    .card .icon {
+      width: 42px;
+      height: 42px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+
+    .card .icon svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .card h3 {
+      margin-bottom: 0.4rem;
+    }
+
+    .card p, .card li {
+      font-size: clamp(0.9rem, 1.2vw, 1.1rem);
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .card ul {
+      list-style: none;
+    }
+
+    .card li::before {
+      content: "\2022";
+      color: var(--accent);
+      margin-right: 8px;
+    }
+
+    /* Table */
+    .data-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      margin-top: 1rem;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+
+    .data-table th,
+    .data-table td {
+      padding: 12px 18px;
+      text-align: left;
+      font-size: clamp(0.88rem, 1.15vw, 1.05rem);
+    }
+
+    .data-table th {
+      background: rgba(0, 198, 167, 0.18);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .data-table tr:nth-child(even) {
+      background: rgba(255,255,255,0.04);
+    }
+
+    .data-table td {
+      border-top: 1px solid rgba(255,255,255,0.07);
+      color: #e2e8f0;
+    }
+
+    .data-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .highlight-box {
+      margin-top: 1.5rem;
+      padding: 1rem 1.4rem;
+      border-radius: 14px;
+      background: linear-gradient(90deg, rgba(0, 198, 167, 0.15), rgba(123, 47, 247, 0.12));
+      border-left: 4px solid var(--accent);
+      font-size: clamp(0.95rem, 1.3vw, 1.15rem);
+    }
+
+    .highlight-box.warn {
+      background: linear-gradient(90deg, rgba(247, 179, 43, 0.14), rgba(247, 179, 43, 0.06));
+      border-left-color: var(--warn);
+    }
+
+    /* Diagram image */
+    .diagram-wrap {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 100%;
+    }
+
+    .diagram {
+      width: 100%;
+      max-height: 60vh;
+      object-fit: contain;
+      border-radius: 16px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 12px;
+      cursor: zoom-in;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .diagram:hover {
+      transform: scale(1.01);
+      box-shadow: 0 20px 50px rgba(0, 198, 167, 0.12);
+    }
+
+    .diagram-link {
+      margin-top: 14px;
+      font-size: 0.95rem;
+      color: var(--accent);
+      text-decoration: none;
+      border-bottom: 1px dashed var(--accent);
+      padding-bottom: 2px;
+      opacity: 0.9;
+      transition: opacity 0.2s ease;
+    }
+
+    .diagram-link:hover {
+      opacity: 1;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.88);
+      backdrop-filter: blur(10px);
+      padding: 40px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .lightbox.open {
+      display: flex;
+      opacity: 1;
+    }
+
+    .lightbox img {
+      max-width: 100%;
+      max-height: 85vh;
+      border-radius: 16px;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+      transform: scale(0.96);
+      transition: transform 0.3s ease;
+    }
+
+    .lightbox.open img {
+      transform: scale(1);
+    }
+
+    .lightbox-close,
+    .lightbox-open-new {
+      position: absolute;
+      top: 20px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: background 0.2s ease;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lightbox-close:hover,
+    .lightbox-open-new:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .lightbox-close {
+      right: 20px;
+    }
+
+    .lightbox-open-new {
+      right: 110px;
+    }
+
+    /* Metrics */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: clamp(14px, 1.8vw, 26px);
+      margin-top: 1.2rem;
+    }
+
+    .metric {
+      padding: clamp(16px, 1.8vw, 24px);
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    .metric .value {
+      display: block;
+      font-size: clamp(1.5rem, 2.6vw, 2.4rem);
+      font-weight: 800;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      letter-spacing: -0.02em;
+    }
+
+    .metric strong {
+      display: block;
+      font-size: clamp(1rem, 1.3vw, 1.2rem);
+      color: #e2e8f0;
+      margin-bottom: 0.3rem;
+    }
+
+    .metric span {
+      color: var(--muted);
+      font-size: clamp(0.85rem, 1.1vw, 1.05rem);
+    }
+
+    /* Navigation */
+    .nav {
+      position: absolute;
+      bottom: 22px;
+      right: 28px;
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+    }
+
+    .nav button {
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 50%;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      background: rgba(255,255,255,0.1);
+      color: var(--text);
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    .nav button:hover:not(:disabled) {
+      background: rgba(0, 198, 167, 0.25);
+      transform: scale(1.08);
+    }
+
+    .nav button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .nav button svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .counter {
+      position: absolute;
+      bottom: 28px;
+      left: 32px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      z-index: 10;
+    }
+
+    .progress {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.4s ease;
+      z-index: 10;
+    }
+
+    /* Decorative shapes */
+    .ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.08);
+      pointer-events: none;
+    }
+
+    .ring.one {
+      width: 260px;
+      height: 260px;
+      top: -60px;
+      right: -60px;
+    }
+
+    .ring.two {
+      width: 180px;
+      height: 180px;
+      bottom: 60px;
+      left: -50px;
+    }
+
+    /* Phone screenshots */
+    .shot-row {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      gap: clamp(14px, 2vw, 28px);
+      margin-top: 1rem;
+    }
+
+    .shot {
+      text-align: center;
+    }
+
+    .shot img {
+      height: clamp(280px, 52vh, 520px);
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 16px 40px rgba(0,0,0,0.4);
+      transition: transform 0.25s ease;
+    }
+
+    .shot img:hover {
+      transform: translateY(-6px);
+    }
+
+    .shot span {
+      display: block;
+      margin-top: 0.6rem;
+      font-size: clamp(0.8rem, 1vw, 0.95rem);
+      color: var(--muted);
+    }
+
+    /* Scope tags */
+    .tag {
+      display: inline-block;
+      vertical-align: middle;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .tag-now {
+      background: rgba(0, 198, 167, 0.18);
+      color: var(--accent);
+      border: 1px solid rgba(0, 198, 167, 0.35);
+    }
+
+    .tag-future {
+      background: rgba(247, 179, 43, 0.15);
+      color: var(--warn);
+      border: 1px solid rgba(247, 179, 43, 0.35);
+    }
+
+    /* Utility */
+    .lead {
+      font-size: clamp(1.15rem, 1.8vw, 1.5rem);
+      color: #e2e8f0;
+      margin-bottom: 1rem;
+    }
+
+    ul.plain {
+      list-style: none;
+    }
+
+    ul.plain li {
+      position: relative;
+      padding-left: 1.4rem;
+      margin-bottom: 0.7rem;
+    }
+
+    ul.plain li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.55em;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    @media (max-width: 760px) {
+      .two-col, .cards, .metrics {
+        grid-template-columns: 1fr;
+      }
+      #deck {
+        aspect-ratio: auto;
+        min-height: 92vh;
+        max-height: none;
+      }
+      .slide {
+        justify-content: flex-start;
+        padding-top: 28px;
+        padding-bottom: 90px;
+      }
+      .diagram {
+        max-height: 45vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient"></div>
+  <div class="grid"></div>
+
+  <main id="deck" role="region" aria-label="Presentation">
+    <!-- Slide 1: Title -->
+    <section class="slide active center" data-index="0">
+      <div class="ring one"></div>
+      <div class="ring two"></div>
+      <span class="badge">Capstone Project — Final Presentation</span>
+      <h1>PatternGuard</h1>
+      <p class="subtitle" style="font-size: clamp(1.15rem, 2vw, 1.7rem); color: #e2e8f0; font-weight: 400;">Continuous Recognition of the Primary User on Android</p>
+      <p class="subtitle">via Sensors and On-Device Anomaly Detection</p>
+      <p class="meta">Jorge Mario Cardona Oliva — 25009590</p>
+    </section>
+
+    <!-- Slide 2: The problem -->
+    <section class="slide" data-index="1">
+      <div class="two-col">
+        <div>
+          <span class="badge">Context</span>
+          <h2>The problem</h2>
+          <p class="lead">Smartphones protect the <strong>initial unlock</strong> (PIN, fingerprint, face), but once unlocked...</p>
+          <ul class="plain">
+            <li>Anyone can use the device freely until it locks again.</li>
+            <li>If the phone is lent out or lost while unlocked, <strong>no built-in mechanism</strong> detects that the current user is not the owner.</li>
+          </ul>
+          <div class="highlight-box">
+            <strong>A real exposure window with no security coverage.</strong>
+          </div>
+        </div>
+        <div class="center">
+          <div class="big-number">1</div>
+          <p style="color: var(--muted); margin-top: 0.5rem;">single authentication factor at unlock time</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 3: The solution -->
+    <section class="slide" data-index="2">
+      <span class="badge">Proposal</span>
+      <h2>The solution: PatternGuard</h2>
+      <p class="lead"><strong>Continuous, implicit authentication</strong></p>
+      <p style="margin-bottom: 1rem;">A background system analyzes behavioral patterns and estimates the <strong>probability</strong> that the current user is the owner — <strong>zero friction</strong> for the legitimate user.</p>
+      <div class="cards">
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+          <h3>Motion <span class="tag tag-now">implemented</span></h3>
+          <p>How the user holds and moves the phone — accelerometer + gyroscope.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></div>
+          <h3>100% on-device <span class="tag tag-now">implemented</span></h3>
+          <p>No sensor or behavioral data ever leaves the phone.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></div>
+          <h3>Touch <span class="tag tag-future">future</span></h3>
+          <p>Swipe/press dynamics — dims reserved in the schema, not collected yet.</p>
+        </div>
+        <div class="card">
+          <div class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg></div>
+          <h3>App usage <span class="tag tag-future">future</span></h3>
+          <p>Session durations and app usage — designed, out of capstone scope.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 4: What was built -->
+    <section class="slide" data-index="3">
+      <span class="badge">Implementation</span>
+      <h2>What was built</h2>
+      <table class="data-table">
+        <thead>
+          <tr><th>Component</th><th>Implementation</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Signal capture</td><td>ForegroundService + SensorManager (linear accel + gyro); touch/usage dimensions reserved in schema, not collected</td></tr>
+          <tr><td>Feature extraction</td><td>Windowed extractor &rarr; canonical 29-dim vectors, Room DB buffer</td></tr>
+          <tr><td>Anomaly model</td><td><strong>Isolation Forest implemented from scratch in pure Kotlin</strong></td></tr>
+          <tr><td>Lifecycle</td><td>Enrollment calibration + WorkManager periodic retraining (sliding window)</td></tr>
+          <tr><td>Validation</td><td>Python prototype on the public HMOG dataset before the Kotlin port</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Slide 5: Architecture -->
+    <section class="slide" data-index="4">
+      <span class="badge">System</span>
+      <h2>System architecture &amp; stack</h2>
+      <div class="two-col" style="grid-template-columns: 1.15fr 1fr;">
+        <div class="diagram-wrap" style="margin-top: -0.5rem;">
+          <img
+            src="pattern_guard_diagram.png"
+            alt="PatternGuard architecture diagram"
+            class="diagram"
+            id="diagram-thumb"
+            style="max-height: 52vh;"
+          />
+          <a href="#" class="diagram-link" id="open-lightbox">View full image</a>
+        </div>
+        <div>
+          <table class="data-table" style="margin-top: 0;">
+            <thead>
+              <tr><th>Layer</th><th>Technology</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Capture</td><td>ForegroundService + SensorManager — linear accel + gyro (Kotlin). Touch/usage channels: schema-ready, out of scope</td></tr>
+              <tr><td>Features</td><td><code>featureExtractor</code> — pure-Kotlin JVM lib, 29-dim windowed vectors</td></tr>
+              <tr><td>Storage</td><td>Room DB (SQLite), 10-min raw buffer / 30-day vectors</td></tr>
+              <tr><td>Model</td><td>Isolation Forest from scratch — <code>kotlinAlgorithm/lib</code>, zero deps</td></tr>
+              <tr><td>Retraining</td><td>WorkManager, sliding window, periodic</td></tr>
+              <tr><td>Reactor</td><td>NotificationManager alerts, review queue, event log</td></tr>
+              <tr><td>UI</td><td>Jetpack Compose, Material 3</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 6: Evaluation approach -->
+    <section class="slide" data-index="5">
+      <span class="badge">Validation</span>
+      <h2>Evaluation approach</h2>
+      <p class="lead"><strong>No public "owner vs. intruder" dataset exists</strong> — the problem is inherently personal.</p>
+      <div class="cards">
+        <div class="card">
+          <h3>Own data</h3>
+          <p>Enrollment generates the owner's real training data: touch, motion and sessions.</p>
+        </div>
+        <div class="card">
+          <h3>HMOG</h3>
+          <p>Public multi-subject dataset used to prototype the Isolation Forest in Python.</p>
+        </div>
+        <div class="card">
+          <h3>Physical-device pilot</h3>
+          <p>Pixel 8, 2026-11-28: 3 short sessions with 3 distinct non-owner participants.</p>
+        </div>
+        <div class="card">
+          <h3>Retrospective owner control</h3>
+          <p>Owner declared exclusive use outside loaned intervals &rarr; 420 control windows.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 7: Kotlin parity result -->
+    <section class="slide" data-index="6">
+      <div class="two-col">
+        <div>
+          <span class="badge">Result 1</span>
+          <h2>Kotlin port parity vs scikit-learn</h2>
+          <p class="lead">Numerical verification that the pure-Kotlin Isolation Forest reproduces sklearn's scoring semantics.</p>
+          <ul class="plain">
+            <li>sklearn-trained fixture exported to the Android <code>baseline.json</code> format</li>
+            <li>848 per-tree path lengths + 14 mean path lengths + 14 anomaly scores</li>
+            <li>Known edge documented: <code>x &lt; split</code> vs <code>x &lt;= split</code> routing</li>
+          </ul>
+        </div>
+        <div class="center">
+          <div class="big-number">3e-12</div>
+          <p style="color: var(--muted); margin-top: 0.5rem;">max deviation — floating-point noise only</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 8: Gravity fix -->
+    <section class="slide" data-index="7">
+      <span class="badge">Result 2</span>
+      <h2>Signal contract fix: gravity</h2>
+      <div class="two-col">
+        <div>
+          <h3 style="margin-bottom: 0.6rem;">The mismatch found</h3>
+          <ul class="plain">
+            <li>HMOG accelerometer = <strong>linear acceleration</strong> (gravity removed by the collector)</li>
+            <li>Android <code>TYPE_ACCELEROMETER</code> = raw acceleration <strong>including gravity</strong> (~9.8 m/s² offset)</li>
+            <li>On-device features were systematically shifted vs. the evaluation distribution</li>
+          </ul>
+        </div>
+        <div>
+          <h3 style="margin-bottom: 0.6rem;">The fix</h3>
+          <ul class="plain">
+            <li>Capture switched to <code>TYPE_LINEAR_ACCELERATION</code> — the exact HMOG contract</li>
+            <li>Schema <code>1.1.0 &rarr; 1.2.0</code>: stale enrollments rejected loudly, forcing re-enrollment</li>
+            <li>Verified on Pixel 8 + AVD via <code>dumpsys sensorservice</code> (2026-12-01)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 9: Intruder pilot -->
+    <section class="slide" data-index="8">
+      <span class="badge">Result 3</span>
+      <h2>Intruder pilot — honest numbers</h2>
+      <table class="data-table">
+        <thead>
+          <tr><th>Selection</th><th style="text-align:right">Windows</th><th style="text-align:right">Alerts</th><th style="text-align:right">Alert fraction</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Historical (boundary-inclusive)</td><td class="num">43</td><td class="num">5</td><td class="num">11.6%</td></tr>
+          <tr><td>Strict interior (sensing-time)</td><td class="num">33</td><td class="num">1</td><td class="num"><strong>3.0%</strong></td></tr>
+          <tr><td>Owner control (&plusmn;1 min margin)</td><td class="num">420</td><td class="num">8</td><td class="num"><strong>1.90%</strong></td></tr>
+        </tbody>
+      </table>
+      <div class="highlight-box warn">
+        Most participant windows scored <strong>below</strong> the 0.5898 threshold — missed detection, not proven equivalence. A possible <strong>owner-motion false positive</strong> was also observed.
+      </div>
+    </section>
+
+    <!-- Slide 10: Resource overhead -->
+    <section class="slide" data-index="9">
+      <span class="badge">Result 4</span>
+      <h2>Resource overhead (preliminary)</h2>
+      <div class="metrics">
+        <div class="metric">
+          <span class="value">+7–12 pts</span>
+          <strong>CPU</strong>
+          <span>Enabled vs disabled, one-core equivalent over ~64 s runs (10.7–15.6% vs 3.9%).</span>
+        </div>
+        <div class="metric">
+          <span class="value">~0.6 pts/h</span>
+          <strong>Idle battery drain</strong>
+          <span>~2.95 vs ~2.36 percentage points/hour over ~2 h unplugged idle.</span>
+        </div>
+        <div class="metric">
+          <span class="value">~131 MiB</span>
+          <strong>Memory (PSS)</strong>
+          <span>Mean reported PSS while enabled; no leak or stability claim.</span>
+        </div>
+      </div>
+      <div class="highlight-box warn">
+        Single paired run, ~1-point battery resolution, uncontrolled conditions — <strong>directional observations, not a benchmark</strong>.
+      </div>
+    </section>
+
+    <!-- Slide 11: Limitations -->
+    <section class="slide" data-index="10">
+      <span class="badge">Honesty</span>
+      <h2>Limitations — stated plainly</h2>
+      <div class="two-col">
+        <ul class="plain">
+          <li><strong>Detection performance is not established</strong>: motion-only signal may be insufficient alone</li>
+          <li>Persistence time &ne; sensing time; handover boundaries are approximate</li>
+          <li>No validated time-to-detection; no EER/FAR/FRR</li>
+        </ul>
+        <ul class="plain">
+          <li>Resource numbers are preliminary single-pair observations</li>
+          <li>Model-version provenance not yet recorded per score row</li>
+          <li>3 short sessions cannot establish population performance</li>
+        </ul>
+      </div>
+      <div class="highlight-box">
+        <strong>No authentication or identity claims are made.</strong> These results define the next experiment, not a finished product.
+      </div>
+    </section>
+
+    <!-- Slide 12: Next steps -->
+    <section class="slide" data-index="11">
+      <span class="badge">Roadmap</span>
+      <h2>Next steps</h2>
+      <div class="cards">
+        <div class="card">
+          <h3>Re-enroll &amp; re-run</h3>
+          <p>New enrollment under the 1.2.0 gravity-free contract, then repeat the participant protocol.</p>
+        </div>
+        <div class="card">
+          <h3>Multi-signal model</h3>
+          <p>Add touch, typing and usage features beyond motion-only.</p>
+        </div>
+        <div class="card">
+          <h3>Stronger protocol</h3>
+          <p>Longer randomized sessions, recorded consent, precise handover timing.</p>
+        </div>
+        <div class="card">
+          <h3>Better metrics</h3>
+          <p>HMOG-based EER/FAR/FRR across subjects; per-app batterystats attribution.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 13: App screenshots -->
+    <section class="slide" data-index="12">
+      <span class="badge">The app</span>
+      <h2>PatternGuard on device</h2>
+      <p style="color: var(--muted);">Real captures from the Pixel AVD — monitoring running, sensors registered, 14,868 stored vectors.</p>
+      <div class="shot-row">
+        <div class="shot">
+          <img src="screenshots/status-capture-running.png" alt="Status screen with capture running" />
+          <span>Status — capture running</span>
+        </div>
+        <div class="shot">
+          <img src="screenshots/review-empty.png" alt="Review screen, nothing pending" />
+          <span>Review — pending windows</span>
+        </div>
+        <div class="shot">
+          <img src="screenshots/settings.png" alt="Settings screen" />
+          <span>Settings — privacy &amp; retraining</span>
+        </div>
+        <div class="shot">
+          <img src="screenshots/diagnostics.png" alt="Diagnostics screen" />
+          <span>Diagnostics — sensors &amp; vectors</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 14: Demo -->
+    <section class="slide center" data-index="13">
+      <div class="ring one"></div>
+      <div class="ring two"></div>
+      <span class="badge">Live</span>
+      <h1 style="font-size: clamp(2.4rem, 5vw, 4.5rem);">Demo</h1>
+      <p class="subtitle">Enrollment flow &middot; Monitoring status &middot; Anomaly scoring &middot; Diagnostics</p>
+    </section>
+
+    <!-- Slide 15: Thanks -->
+    <section class="slide center" data-index="14">
+      <div class="ring one"></div>
+      <div class="ring two"></div>
+      <h1 style="font-size: clamp(3rem, 6vw, 6rem);">Thank you!</h1>
+      <p class="subtitle" style="font-size: clamp(1.3rem, 2.2vw, 2rem);">Questions</p>
+      <p class="meta">Jorge Mario Cardona Oliva — 25009590</p>
+    </section>
+
+    <div class="counter" id="counter">1 / 14</div>
+    <div class="progress" id="progress"></div>
+    <div class="nav">
+      <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>
+      <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>
+    </div>
+    <!-- Lightbox for architecture diagram -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged diagram view">
+      <a href="pattern_guard_diagram.png" target="_blank" class="lightbox-open-new" id="open-new-tab">Open in new tab</a>
+      <button class="lightbox-close" id="close-lightbox" aria-label="Close">Close</button>
+      <img src="pattern_guard_diagram.png" alt="PatternGuard architecture diagram" />
+    </div>
+  </main>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const prevBtn = document.getElementById('prev');
+    const nextBtn = document.getElementById('next');
+    const counter = document.getElementById('counter');
+    const progress = document.getElementById('progress');
+    let current = 0;
+
+    function show(index) {
+      if (index < 0) index = 0;
+      if (index >= slides.length) index = slides.length - 1;
+      current = index;
+
+      slides.forEach((slide, i) => {
+        slide.classList.remove('active', 'prev');
+        if (i === current) slide.classList.add('active');
+        else if (i < current) slide.classList.add('prev');
+      });
+
+      counter.textContent = `${current + 1} / ${slides.length}`;
+      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+    }
+
+    prevBtn.addEventListener('click', () => show(current - 1));
+    nextBtn.addEventListener('click', () => show(current + 1));
+
+    const lightbox = document.getElementById('lightbox');
+    const openLink = document.getElementById('open-lightbox');
+    const closeBtn = document.getElementById('close-lightbox');
+    const openNewTab = document.getElementById('open-new-tab');
+    const diagramThumb = document.getElementById('diagram-thumb');
+
+    function openLightbox(e) {
+      if (e) e.preventDefault();
+      lightbox.classList.add('open');
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('open');
+    }
+
+    openLink.addEventListener('click', openLightbox);
+    diagramThumb.addEventListener('click', openLightbox);
+    closeBtn.addEventListener('click', closeLightbox);
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) closeLightbox();
+    });
+    openNewTab.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (lightbox.classList.contains('open')) {
+        if (e.key === 'Escape') closeLightbox();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') show(current + 1);
+      if (e.key === 'ArrowLeft') show(current - 1);
+      if (e.key === 'Home') show(0);
+      if (e.key === 'End') show(slides.length - 1);
+    });
+
+    show(0);
+  </script>
+</body>
+</html>
