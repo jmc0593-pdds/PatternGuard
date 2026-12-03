@@ -52,10 +52,23 @@ Reactor                     (notification / lock / event log)
 
 | Directory | Contents |
 | --- | --- |
-| `android/` | Android app: ForegroundService sensor capture (SensorManager), touch/scroll capture via AccessibilityService, UsageStatsManager, Room DB, enrollment/calibration UI, periodic retraining, reactor. |
-| `kotlinAlgorithm/` | Reusable pure-Kotlin JVM libraries: Isolation Forest (`lib`), feature extractor (`featureExtractor`), and JMH `benchmarks`. Consumed by the app as a Gradle composite build. |
+| [`android/`](android/README.md) | Android app: ForegroundService sensor capture (SensorManager), Room DB, enrollment/calibration UI, owner-calibrated Isolation Forest scoring, periodic retraining with owner review. Touch/accessibility capture, usage stats, and the reactor are planned, not implemented. |
+| [`kotlinAlgorithm/`](kotlinAlgorithm/README.md) | Reusable pure-Kotlin JVM libraries: Isolation Forest (`lib`), feature extractor (`featureExtractor`), and JMH `benchmarks`. Consumed by the app as a Gradle composite build. |
 | `prototype/` | Python validation prototype over the research-only HMOG dataset (loader, gesture detection, features, session-based evaluation). |
-| `docs/` | Project description, architecture docs (`android_app`, `feature_extractor`, `window_statistics`), capstone artifacts and evidence, experiment results, presentations. |
+| [`docs/`](docs/README.md) | Project description, architecture docs (`android_app`, `feature_extractor`, `window_statistics`), UI mockups, feedback notes, and the capstone PDF. |
+
+### Removed from `docs/`
+
+The following were removed from the working tree in commits `bb97e81` and `4f6f7fa` and are no longer part of the repository layout. They remain available in git history (for example `git show bb97e81^:docs/results/`).
+
+| Removed path | What it contained |
+| --- | --- |
+| `docs/artifacts/` (`artifact1`–`artifact9`, `final/`) | Capstone deliverables: governance artifacts (`.docx`/`.xlsx`), asset and dataset inventories, DPIA, system boundary, subgroup evaluation evidence, evidence indexes, the final Governance Dossier, and the rubric. |
+| `docs/evaluation/` | English/Spanish governance dossier summaries, rubric preparation guides, and the instructor's capstone rubric PDF. |
+| `docs/presentations/` (`presentation1/`, `final/`) | Slide decks (`slides.md`, `slides.html`, `slides_vivid.html`), the architecture diagram, and app screenshots. |
+| `docs/results/` | Experiment and measurement reports: battery discharge, Isolation Forest/Python parity, physical-device pilot, resource measurements, and the gravity signal contract. |
+
+Documents elsewhere in the repository no longer link to these paths. The architecture diagram is still available as `docs/pattern_guard_diagram.png`.
 
 ## Build & test
 
