@@ -17,6 +17,7 @@ Triggered while the owner is building the baseline.
 | Data | Retention | Reason |
 |---|---|---|
 | `RawTouchEvent` | Kept until enrollment completes, or max 30 days | Allows re-extraction with different feature/window settings during development |
+| `RawGestureEvent` (accessibility-derived) | Same retention as raw events (`raw_gesture_event`) | Touch metadata needed for re-extraction |
 | `RawSensorEvent` | Kept until enrollment completes, or max 30 days | Same as above |
 | `GestureEvent` | Derived from raw events; kept with raw buffer | Re-derivation must be possible |
 | `FeatureVector` | Kept indefinitely during enrollment | Grows the training set for the baseline model |
@@ -30,6 +31,7 @@ Triggered after the baseline model is trained.
 | Data | Retention | Reason |
 |---|---|---|
 | `RawTouchEvent` | Ring buffer of 5–10 minutes (default: 10 min) | Supports cross-boundary gestures and overlapping windows; then purged |
+| `RawGestureEvent` | Same ring buffer, same cleanup queries as raw sensor events | Gestures must survive until their window is committed |
 | `RawSensorEvent` | Ring buffer of 5–10 minutes (default: 10 min) | Same as above |
 | `GestureEvent` | Not persisted separately; derived on demand inside the worker | Avoids duplicate storage |
 | `FeatureVector` | Retraining sliding window (default: 30 days) | Used by periodic Isolation Forest retraining and for audit/debugging |

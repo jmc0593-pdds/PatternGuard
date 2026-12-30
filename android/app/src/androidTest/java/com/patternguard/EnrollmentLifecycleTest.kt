@@ -174,7 +174,7 @@ class EnrollmentLifecycleTest {
             assertEquals(EnrollmentManager.State.CHECKING, recreated.state.value)
             recreated.initialize()
             assertEquals(EnrollmentManager.State.ACTIVE, recreated.state.value)
-            val inputs = (0 until 20).map { FeatureSchema.project(f.vector(it).values.toDoubleArray(), FeatureSet.MOTION_ONLY) }
+            val inputs = (0 until 20).map { FeatureSchema.project(f.vector(it).values.toDoubleArray(), com.patternguard.model.ModelConfig.featureSet) }
             val expected = IsolationForest.fit(inputs.take(16))
             val scores = expected.scoreAll(inputs.drop(16)).sorted()
             assertEquals(CalibrationMath.threshold(scores, 0.95), result.threshold, 0.0)

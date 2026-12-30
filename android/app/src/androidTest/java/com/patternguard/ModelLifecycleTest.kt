@@ -12,7 +12,8 @@ import java.io.File
 class ModelLifecycleTest {
     private fun artifact(): ModelArtifact {
         val config = IsolationForestConfig(numberOfTrees = 5, subsampleSize = 8)
-        val forest = IsolationForest.fit(List(12) { row -> DoubleArray(17) { col -> (row + col).toDouble() } }, config)
+        val dimensions = com.patternguard.features.FeatureSchema.indices(ModelConfig.featureSet).size
+        val forest = IsolationForest.fit(List(12) { row -> DoubleArray(dimensions) { col -> (row + col).toDouble() } }, config)
         return ModelArtifact(forest.export(config), 0.5, "fpr_05", "2026-11-17T00:00:00Z", 12, 3)
     }
 
@@ -47,7 +48,7 @@ class ModelLifecycleTest {
                 db.version = 2
             }
             val room = androidx.room.Room.databaseBuilder(context, com.patternguard.data.PatternGuardDatabase::class.java, name)
-                .addMigrations(com.patternguard.data.MIGRATION_2_3).build()
+                .addMigrations(com.patternguard.data.MIGRATION_2_3, com.patternguard.data.MIGRATION_3_4).build()
             try {
                 val vector = room.captureDao().vectorsSince(0).single()
                 assertEquals(1L, vector.id)

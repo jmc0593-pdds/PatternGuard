@@ -11,6 +11,7 @@ class FeatureSchemaTest {
         assertContentEquals(((0..11).toList() + 28).map { it.toDouble() }.toDoubleArray(), FeatureSchema.project(values, FeatureSet.TOUCH_ONLY))
         assertContentEquals((12..28).map { it.toDouble() }.toDoubleArray(), FeatureSchema.project(values, FeatureSet.MOTION_ONLY))
         assertContentEquals((12..27).map { it.toDouble() }.toDoubleArray(), FeatureSchema.project(values, FeatureSet.SENSOR_ONLY))
+        assertContentEquals((listOf(0, 2, 11) + (12..28)).map { it.toDouble() }.toDoubleArray(), FeatureSchema.project(values, FeatureSet.MOTION_PLUS_TOUCH))
         assertFailsWith<IllegalArgumentException> { FeatureSchema.project(DoubleArray(17), FeatureSet.FULL) }
     }
 }

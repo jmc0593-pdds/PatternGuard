@@ -13,6 +13,7 @@ data class CaptureSessionEntity(
     val endNanos: Long? = null,
     val accelAvailable: Boolean = false,
     val gyroAvailable: Boolean = false,
+    val touchAvailable: Boolean = false,
     val samples: Long = 0,
     val lateSamples: Long = 0,
     val partialSamples: Long = 0,
@@ -33,6 +34,21 @@ data class RawSensorEventEntity(
     val ingestedAtMillis: Long,
 )
 
+@Entity(tableName = "raw_gesture_event", indices = [Index(value = ["sessionId", "timestampNanos"])])
+data class RawGestureEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: String,
+    /** Gesture end timestamp, used for window bucketing and chronological ordering. */
+    val timestampNanos: Long,
+    val startNanos: Long,
+    /** TAP or SCROLL, matching GestureType. */
+    val type: String,
+    val durationMs: Double,
+    val distancePx: Double,
+    val velocityPxMs: Double,
+    val ingestedAtMillis: Long,
+)
+
 @Entity(tableName = "feature_vector", indices = [Index(value = ["sessionId", "windowStartNanos", "windowEndNanos"], unique = true)])
 data class FeatureVectorEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -43,6 +59,7 @@ data class FeatureVectorEntity(
     val values: List<Double>,
     val accelCount: Long,
     val gyroCount: Long,
+    val gestureCount: Long = 0,
     val sourceLabels: String,
     val diagnostics: String,
     val persistedAtMillis: Long,
@@ -84,6 +101,9 @@ interface CaptureDao {
     @Insert suspend fun insertSamples(samples: List<RawSensorEventEntity>)
     @Query("SELECT * FROM raw_sensor_event WHERE sessionId = :session AND timestampNanos >= :start AND timestampNanos < :end ORDER BY timestampNanos, id")
     suspend fun samples(session: String, start: Long, end: Long): List<RawSensorEventEntity>
+    @Insert suspend fun insertGestures(gestures: List<RawGestureEventEntity>)
+    @Query("SELECT * FROM raw_gesture_event WHERE sessionId = :session AND timestampNanos >= :start AND timestampNanos < :end ORDER BY timestampNanos, id")
+    suspend fun gestures(session: String, start: Long, end: Long): List<RawGestureEventEntity>
     @Upsert suspend fun saveVector(vector: FeatureVectorEntity)
     @Query("SELECT * FROM feature_vector WHERE sessionId = :session AND windowStartNanos = :start AND windowEndNanos = :end LIMIT 1")
     suspend fun vector(session: String, start: Long, end: Long): FeatureVectorEntity?
@@ -168,10 +188,15 @@ interface CaptureDao {
     @Query("DELETE FROM score_log") suspend fun deleteAllScores()
     @Query("DELETE FROM feature_vector") suspend fun deleteAllVectors()
     @Query("DELETE FROM raw_sensor_event") suspend fun deleteAllRaw()
+    @Query("DELETE FROM raw_gesture_event") suspend fun deleteAllGestures()
     @Query("DELETE FROM raw_sensor_event WHERE sessionId = :session AND timestampNanos < :cutoff")
     suspend fun deleteRawBefore(session: String, cutoff: Long)
     @Query("DELETE FROM raw_sensor_event WHERE sessionId != :active AND ingestedAtMillis < :cutoff")
     suspend fun deleteInactiveRaw(active: String, cutoff: Long)
+    @Query("DELETE FROM raw_gesture_event WHERE sessionId = :session AND timestampNanos < :cutoff")
+    suspend fun deleteGesturesBefore(session: String, cutoff: Long)
+    @Query("DELETE FROM raw_gesture_event WHERE sessionId != :active AND ingestedAtMillis < :cutoff")
+    suspend fun deleteInactiveGestures(active: String, cutoff: Long)
     @Query("DELETE FROM feature_vector WHERE persistedAtMillis < :cutoff")
     suspend fun deleteVectorsBefore(cutoff: Long)
     @Query("DELETE FROM capture_session WHERE id != :active AND startedAtMillis < :cutoff AND state != 'RUNNING'")
@@ -204,9 +229,25 @@ val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
     }
 }
 
+val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `raw_gesture_event` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`sessionId` TEXT NOT NULL, `timestampNanos` INTEGER NOT NULL, " +
+                "`startNanos` INTEGER NOT NULL, `type` TEXT NOT NULL, " +
+                "`durationMs` REAL NOT NULL, `distancePx` REAL NOT NULL, " +
+                "`velocityPxMs` REAL NOT NULL, `ingestedAtMillis` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_raw_gesture_event_sessionId_timestampNanos` ON `raw_gesture_event` (`sessionId`, `timestampNanos`)")
+        db.execSQL("ALTER TABLE `capture_session` ADD COLUMN `touchAvailable` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `feature_vector` ADD COLUMN `gestureCount` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
-    entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, FeatureVectorEntity::class, ScoreLogEntity::class],
-    version = 3, exportSchema = true,
+    entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, RawGestureEventEntity::class, FeatureVectorEntity::class, ScoreLogEntity::class],
+    version = 4, exportSchema = true,
 )
 @TypeConverters(VectorConverters::class)
 abstract class PatternGuardDatabase : RoomDatabase() {

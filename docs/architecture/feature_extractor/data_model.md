@@ -67,6 +67,18 @@ Derived from `RawTouchEvent` sequences by the gesture detector running inside th
 
 **Index**: index on `(sessionId, endTimestamp)` because gestures are assigned to the window that contains their end timestamp.
 
+### `RawGestureEvent` (accessibility-derived, implemented)
+
+On Android there is no raw touch stream: `TouchCaptureAccessibilityService`
+converts `TYPE_VIEW_CLICKED`/`TYPE_VIEW_SCROLLED` into gesture rows persisted
+in `raw_gesture_event` (`sessionId`, `timestampNanos` = end, `startNanos`,
+`type` = TAP/SCROLL, `durationMs`, `distancePx`, `velocityPxMs`,
+`ingestedAtMillis`). These rows feed `WindowFeatureExtractor.acceptGesture`
+per window, like the `GestureEvent` above. Pressure/size are absent (not
+observed), tap duration is a placeholder, and scroll velocity is
+`scrollDelta` divided by the time since the previous scroll event for the
+same source package. See `docs/results/accessibility-touch-spike-2026-12-29.md`.
+
 ### Gesture classification rules
 
 | Type | Heuristic |
@@ -100,6 +112,7 @@ Quality diagnostics (rejected sample counts, per-attribute availability such as 
 | Entity | Enrollment phase | Normal operation |
 |---|---|---|
 | `RawTouchEvent` | Kept until enrollment ends or max 30 days | Purged when older than the ring buffer (default 5–10 min) |
+| `RawGestureEvent` | Same as raw events | Purged with the same ring buffer (`deleteGesturesBefore`/`deleteInactiveGestures`) |
 | `RawSensorEvent` | Kept until enrollment ends or max 30 days | Purged when older than the ring buffer (default 5–10 min) |
 | `GestureEvent` | Kept with raw events | Derived on demand from buffered raw events; not persisted separately in production |
 | `FeatureVector` | Kept indefinitely during calibration | Kept for the retraining sliding window (default 30 days) |

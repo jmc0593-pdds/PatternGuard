@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="touch_capture_description">Observes tap and scroll events system-wide to derive anonymous gesture statistics for local behavioral modeling. Never reads screen content.</string>
+    <string name="touch_capture_summary">Touch signal capture for on-device behavioral research</string>
+</resources>

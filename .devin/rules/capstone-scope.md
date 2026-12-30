@@ -1,17 +1,20 @@
 # Capstone scope decisions
 
-Decisions recorded 2026-11-27. When the user asks for project status, report only remaining work — treat these decisions as settled unless the user reopens them.
+Decisions recorded 2026-11-27, revised 2026-12-29. When the user asks for project status, report only remaining work — treat these decisions as settled unless the user reopens them.
 
-## System-wide signal capture will NOT be implemented
+## Touch capture is back in scope
 
-`AccessibilityService` (touch/scroll outside the app) and `UsageStatsManager` (session durations, app usage) are descoped to documented future work. The shipped capture pipeline stays `MOTION_ONLY` (accelerometer/gyroscope + `gesture_density` marked as not observed).
+Decision revised 2026-12-29: the capstone includes system-wide touch signals, and the capture pipeline must extend beyond `MOTION_ONLY`. The project targets internal/sideloaded builds; Google Play distribution is not a goal.
 
-Rationale (do not re-litigate without new evidence):
+- `AccessibilityService` is in scope for system-wide touch. Constraint: it only delivers `AccessibilityEvent`s (touch interaction start/end, clicks, scrolls). It does not expose pointer coordinates, pressure, or contact size, so `swipe_mean_pressure` and `swipe_mean_size` remain not observed outside the app's own UI. In-app raw touch may be captured via `dispatchTouchEvent` for full fidelity.
+- `UsageStatsManager` (session durations, app usage) remains descoped to documented future work.
+- The model `FeatureSet` must become configurable (`MOTION_ONLY` remains the default for existing baselines; see `FeatureSchema.kt` and `ModelArtifact.kt`).
 
-- HMOG validation selected `motion_only` (17 inputs) as the winning configuration; touch/typing signals were not needed for the chosen model.
-- Google Play restricts `AccessibilityService` to apps whose primary purpose is accessibility; a security app reading other apps' UI fits the spyware/keylogger pattern the policy blocks (documented risk in `Project description.md`).
+Known risks accepted with this decision:
+
+- Google Play restricts `AccessibilityService` to apps whose primary purpose is accessibility; a security app reading other apps' UI fits the spyware/keylogger pattern the policy blocks. Accepted because distribution is internal/sideloaded.
 - The permission flow is manual and high-friction (Settings → Accessibility), hurting enrollment usability.
-- An `AccessibilityService` observes UI text/hierarchy across all apps — a large privacy surface that conflicts with the project's minimal-collection stance.
+- An `AccessibilityService` observes UI events across all apps — a large privacy surface. Mitigate by collecting only gesture metadata, never UI text or node hierarchies.
 - Battery cost of an always-on accessibility service plus the sensor foreground service is the worst-case scenario the risk register already flags.
 
 ## Remaining capstone work (current gap list)

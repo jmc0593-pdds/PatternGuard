@@ -44,26 +44,36 @@ class MonitoringForegroundService : Service() {
         var failure: String? = null
         try {
             container.ready.await()
+            drainTouchQueue()
             val availability = source.available()
             val id = "${container.clock.millis()}-${container.clock.nanos()}-${UUID.randomUUID()}"
-            engine.start(id, availability.getValue(SensorKind.ACCEL), availability.getValue(SensorKind.GYRO))
+            engine.start(id, availability.getValue(SensorKind.ACCEL), availability.getValue(SensorKind.GYRO),
+                touch = AccessibilityStatus.isEnabled(this))
+            PatternGuardApplication.currentSessionId = id
             initialized = true
             if (!stopping) {
                 val registered = source.start(id) { if (samples.trySend(it).isFailure) dropped.incrementAndGet() }
                 engine.updateAvailability(registered.getValue(SensorKind.ACCEL), registered.getValue(SensorKind.GYRO))
             }
             val batch = mutableListOf<RawSensorEventEntity>()
+            val gestureBatch = mutableListOf<com.patternguard.data.RawGestureEventEntity>()
             var lastFlush = -1L
             var lastCommit = container.clock.nanos()
             while (currentCoroutineContext().isActive) {
                 val item = withTimeoutOrNull(500) { samples.receiveCatching().getOrNull() }
                 item?.let(batch::add)
                 while (batch.size < GuardConfig.BATCH_SIZE) batch.add(samples.tryReceive().getOrNull() ?: break)
+                while (gestureBatch.size < GuardConfig.BATCH_SIZE)
+                    gestureBatch.add(PatternGuardApplication.touchGestures.tryReceive().getOrNull() ?: break)
                 val now = container.clock.nanos()
                 if (batch.size >= GuardConfig.BATCH_SIZE || now - lastCommit >= 500_000_000L || stopping) {
                     engine.accept(batch, dropped.getAndSet(0))
                     batch.clear()
                     lastCommit = now
+                }
+                if (gestureBatch.isNotEmpty()) {
+                    engine.acceptGestures(gestureBatch, PatternGuardApplication.touchDropped.getAndSet(0))
+                    gestureBatch.clear()
                 }
                 if (!stopping && now >= engine.session.nextWindowStart + GuardConfig.WINDOW_NANOS && lastFlush != engine.session.nextWindowStart) {
                     source.flush()
@@ -72,10 +82,16 @@ class MonitoringForegroundService : Service() {
                 if (now - GuardConfig.GRACE_NANOS >= engine.session.nextWindowStart + GuardConfig.WINDOW_NANOS) {
                     do {
                         while (batch.size < GuardConfig.BATCH_SIZE) batch.add(samples.tryReceive().getOrNull() ?: break)
+                        while (gestureBatch.size < GuardConfig.BATCH_SIZE)
+                            gestureBatch.add(PatternGuardApplication.touchGestures.tryReceive().getOrNull() ?: break)
                         val full = batch.size == GuardConfig.BATCH_SIZE
                         if (batch.isNotEmpty()) {
                             engine.accept(batch, dropped.getAndSet(0))
                             batch.clear()
+                        }
+                        if (gestureBatch.isNotEmpty()) {
+                            engine.acceptGestures(gestureBatch, PatternGuardApplication.touchDropped.getAndSet(0))
+                            gestureBatch.clear()
                         }
                     } while (full)
                     finalizeWithRetry(engine, now - GuardConfig.GRACE_NANOS)
@@ -91,8 +107,10 @@ class MonitoringForegroundService : Service() {
             failure = "Capture stopped because sensor, extraction, or storage processing failed. Existing vectors were retained."
             container.captureError.value = failure
         } finally {
+            PatternGuardApplication.currentSessionId = null
             source.stop()
             samples.close()
+            drainTouchQueue()
             withContext(NonCancellable) {
                 if (initialized) {
                     try { engine.stop(failure) } catch (_: Exception) { }
@@ -115,10 +133,17 @@ class MonitoringForegroundService : Service() {
             }
         }
     }
+    /** Drops queued gestures from a previous session so their stale ids are never ingested. */
+    private fun drainTouchQueue() {
+        while (PatternGuardApplication.touchGestures.tryReceive().isSuccess) { }
+        PatternGuardApplication.touchDropped.set(0)
+    }
     private fun requestStop() {
         stopping = true
+        PatternGuardApplication.currentSessionId = null
         source.stop()
         samples.close()
+        drainTouchQueue()
         if (worker == null) stopSelf()
     }
     private fun showNotification() {

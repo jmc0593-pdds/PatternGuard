@@ -17,12 +17,18 @@ class PatternGuardApplication : Application() {
         super.onCreate()
         container
     }
+    companion object {
+        /** Active capture session id consumed by the accessibility service; null when capture is stopped. */
+        @Volatile var currentSessionId: String? = null
+        val touchGestures = kotlinx.coroutines.channels.Channel<com.patternguard.data.RawGestureEventEntity>(4096)
+        val touchDropped = java.util.concurrent.atomic.AtomicLong()
+    }
 }
 
 class AppContainer(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val database = Room.databaseBuilder(context, PatternGuardDatabase::class.java, "motion.db")
-        .addMigrations(com.patternguard.data.MIGRATION_1_2, com.patternguard.data.MIGRATION_2_3).build()
+        .addMigrations(com.patternguard.data.MIGRATION_1_2, com.patternguard.data.MIGRATION_2_3, com.patternguard.data.MIGRATION_3_4).build()
     val captureError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val uiPrefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
     val captureConsent = kotlinx.coroutines.flow.MutableStateFlow(uiPrefs.getBoolean(KEY_CAPTURE_CONSENT, false))

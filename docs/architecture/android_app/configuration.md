@@ -1,6 +1,6 @@
 # Configuration
 
-Current constants are owned by `extraction.GuardConfig` (30-second windows, two-second grace, raw/vector retention, channel/batch sizing), `ModelArtifact`/`FeatureSchema` (schema and 17-input projection), `EnrollmentManager` (minimums/quantile), and `IsolationForestConfig`. There are no DataStore overrides or settings UI. The tables retain design names for traceability; Reactor, retraining, retention ranges, and gesture-adapter settings below are proposals, not implemented tunables. Model-reliability work does not change existing defaults or promote experimental candidates to validated contracts.
+Current constants are owned by `extraction.GuardConfig` (30-second windows, two-second grace, raw/vector retention, channel/batch sizing), `ModelConfig`/`ModelArtifact`/`FeatureSchema` (schema and configurable projection via the `FEATURE_SET` build config field), `EnrollmentManager` (minimums/quantile), and `IsolationForestConfig`. There are no DataStore overrides or settings UI. The tables retain design names for traceability; Reactor, retraining, retention ranges, and gesture-adapter settings below are proposals, not implemented tunables. Model-reliability work does not change existing defaults or promote experimental candidates to validated contracts.
 
 ## Extraction
 
@@ -10,7 +10,7 @@ Current constants are owned by `extraction.GuardConfig` (30-second windows, two-
 | `WINDOW_STEP_MS` | `30_000` (no overlap) | Candidate | `windowing.md` |
 | `EXTRACTION_SCHEMA_VERSION` | `"1.2.0"` (accel = linear acceleration, gravity removed) | Candidate contract | `feature_vector_spec.json` |
 | `VECTOR_LENGTH` | 29 | Candidate | `feature_schema.md` |
-| `MODEL_INPUT_INDICES` | `[12..28]` (17 dims) | Provisional | `model_contract.json` `model_input` |
+| `FEATURE_SET` | `"motion_plus_touch"` (`[0,2,11]+[12..28]`, 20 dims) | Build config; changing it invalidates stored baselines | `app/build.gradle.kts`, `ModelConfig` |
 | `GESTURE_THRESHOLDS` | `GestureThresholds()` defaults | Candidate | `CaptureEvents.kt` |
 | `SENSOR_SAMPLING` | `SENSOR_DELAY_GAME` | MVP default, battery lever | `components.md` |
 

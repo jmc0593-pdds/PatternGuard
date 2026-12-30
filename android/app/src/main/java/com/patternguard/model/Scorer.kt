@@ -1,7 +1,6 @@
 package com.patternguard.model
 
 import com.patternguard.features.FeatureSchema
-import com.patternguard.features.FeatureSet
 import com.patternguard.isolationforest.IsolationForest
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -24,7 +23,7 @@ class Scorer(private val store: ModelStore) {
 
     fun evaluate(vector29: List<Double>): Evaluation? = snapshot()?.let {
         Evaluation(
-            it.forest.anomalyScore(FeatureSchema.project(vector29.toDoubleArray(), FeatureSet.MOTION_ONLY)),
+            it.forest.anomalyScore(FeatureSchema.project(vector29.toDoubleArray(), it.artifact.featureSet)),
             it.artifact.threshold,
         )
     }

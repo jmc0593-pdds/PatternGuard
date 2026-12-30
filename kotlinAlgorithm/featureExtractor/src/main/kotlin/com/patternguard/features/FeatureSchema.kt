@@ -1,6 +1,6 @@
 package com.patternguard.features
 
-enum class FeatureSet { FULL, TOUCH_ONLY, MOTION_ONLY, SENSOR_ONLY }
+enum class FeatureSet { FULL, TOUCH_ONLY, MOTION_ONLY, SENSOR_ONLY, MOTION_PLUS_TOUCH }
 
 object FeatureSchema {
     const val VERSION = "1.2.0"
@@ -19,6 +19,7 @@ object FeatureSchema {
         FeatureSet.TOUCH_ONLY -> (0..11).toList().plus(28).toIntArray()
         FeatureSet.MOTION_ONLY -> (12..28).toList().toIntArray()
         FeatureSet.SENSOR_ONLY -> (12..27).toList().toIntArray()
+        FeatureSet.MOTION_PLUS_TOUCH -> listOf(0, 2, 11).plus(12..28).toIntArray()
     }
 
     fun project(values: DoubleArray, set: FeatureSet): DoubleArray {

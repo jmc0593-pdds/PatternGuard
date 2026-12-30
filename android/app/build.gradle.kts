@@ -14,6 +14,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "FEATURE_SET", "\"motion_plus_touch\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

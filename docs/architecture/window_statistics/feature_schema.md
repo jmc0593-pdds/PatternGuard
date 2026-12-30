@@ -83,6 +83,25 @@ The `feature_vector_spec.json` file reflects this 29-dimensional layout.
 
 Zeros caused by missing data are indistinguishable from measured zeros inside the vector; availability metadata (per source) is required to tell them apart. See [README.md](README.md) — "Quality and diagnostics".
 
+## Model input projections (`FeatureSet`)
+
+| Set | Indices | Size | Notes |
+|---|---|---|---|
+| `FULL` | 0–28 | 29 | All features |
+| `TOUCH_ONLY` | 0–11, 28 | 13 | Gesture-derived only |
+| `MOTION_ONLY` | 12–28 | 17 | Sensors + gesture density |
+| `SENSOR_ONLY` | 12–27 | 16 | Sensors only |
+| `MOTION_PLUS_TOUCH` | 0, 2, 11, 12–28 | 20 | Motion plus the touch features feasible via `AccessibilityService`: `tap_count`, `scroll_count`, `scroll_mean_velocity`, `gesture_density` |
+
+**Android touch source.** On device, touch features are derived from
+`AccessibilityService` events, not raw `MotionEvent`s: `TYPE_VIEW_CLICKED`
+contributes tap counts and `TYPE_VIEW_SCROLLED` contributes scroll distance and
+velocity from `scrollDeltaX/Y`. Accessibility events carry no pointer
+coordinates, no DOWN/UP boundaries, and no pressure or contact size, so
+`swipe_*`, `tap_*_duration`, `swipe_mean_pressure`, and `swipe_mean_size`
+remain `0.0` and are labeled not observed via `sourceLabels`. See
+`docs/results/accessibility-touch-spike-2026-12-29.md`.
+
 ## Future extensions
 
 The following features are intentionally excluded from the MVP but reserved for future versions:

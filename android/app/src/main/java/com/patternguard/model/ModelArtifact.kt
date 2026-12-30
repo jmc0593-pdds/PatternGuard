@@ -25,12 +25,14 @@ data class ModelArtifact(
     val trainedAtIso: String,
     val trainingVectors: Int,
     val calibrationVectors: Int,
+    val featureSet: FeatureSet = ModelConfig.featureSet,
 ) {
     fun validate() {
         require(threshold.isFinite() && threshold > 0.0 && threshold <= 1.0) { "Invalid anomaly threshold" }
         require(operatingPoint == "fpr_05") { "Unsupported operating point" }
         Instant.parse(trainedAtIso)
         require(trainingVectors > 0 && calibrationVectors > 0) { "Vector counts must be positive" }
+        require(featureSet == ModelConfig.featureSet) { "Model feature set does not match the configured set. Recalibrate." }
         require(forest.dimensions == MODEL_INDICES.size) { "Model dimensions mismatch" }
         require(forest.trees.size == forest.config.numberOfTrees) { "Tree count mismatch" }
         fun validateNode(node: ArtifactNode, depth: Int) {
@@ -69,8 +71,8 @@ data class ModelArtifact(
     companion object {
         const val FORMAT_VERSION = 1
         const val WINDOW_MILLIS = 30_000L
-        const val FEATURE_SET_NAME = "motion_only"
-        val MODEL_INDICES: IntArray get() = FeatureSchema.indices(FeatureSet.MOTION_ONLY)
+        val FEATURE_SET_NAME get() = ModelConfig.featureSetName
+        val MODEL_INDICES: IntArray get() = FeatureSchema.indices(ModelConfig.featureSet)
         init {
             check(WINDOW_MILLIS * 1_000_000L == GuardConfig.WINDOW_NANOS) {
                 "Artifact window_ms must match the capture window"
@@ -84,7 +86,8 @@ data class ModelArtifact(
             }
             require(json.getLong("window_ms") == WINDOW_MILLIS) { "Window duration mismatch" }
             val input = json.getJSONObject("model_input")
-            require(input.getString("feature_set") == FEATURE_SET_NAME) { "Unexpected feature_set" }
+            val featureSet = FeatureSet.valueOf(input.getString("feature_set").uppercase())
+            require(featureSet == ModelConfig.featureSet) { "Unexpected feature_set. Recalibrate." }
             val indices = input.getJSONArray("indices").let { a -> IntArray(a.length()) { a.getInt(it) } }
             require(indices.contentEquals(MODEL_INDICES)) { "Model input indices mismatch" }
             val names = input.getJSONArray("names")
@@ -112,6 +115,7 @@ data class ModelArtifact(
                 trainedAtIso = json.getString("trained_at"),
                 trainingVectors = json.getInt("training_vectors"),
                 calibrationVectors = json.getInt("calibration_vectors"),
+                featureSet = featureSet,
             ).also { it.validate() }
         }
 

@@ -65,6 +65,7 @@ fun SettingsScreen(
         BaselineCard(enrollmentState, enrollmentResult, enrollmentBusy, onRecalibrate, onResetBaseline)
         RetrainingCard(retrainStatus, retrainBusy, onRetrainToggle, onPolicy, onRetrainNow)
         retrainError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        TouchCaptureCard()
 
         PgCard {
             CardTitle("Privacy")
@@ -73,7 +74,7 @@ fun SettingsScreen(
             LabeledRow("Local motion capture") {
                 Switch(checked = consent, onCheckedChange = onConsentChange)
             }
-            Text("Raw data is retained for 10 minutes; vectors for 30 days. Touch is not collected. Uninstalling removes local data.",
+            Text("Raw data is retained for 10 minutes; vectors for 30 days. Only gesture metadata is collected; screen content is never read. Uninstalling removes local data.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.pg.muted,
                 modifier = Modifier.padding(top = 6.dp))
         }
@@ -157,6 +158,41 @@ fun BaselineCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TouchCaptureCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var enabled by remember { mutableStateOf(com.patternguard.capture.AccessibilityStatus.isEnabled(context)) }
+    DisposableEffect(Unit) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                enabled = com.patternguard.capture.AccessibilityStatus.isEnabled(context)
+            }
+        }
+        val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+            ?: (context as? androidx.activity.ComponentActivity)?.lifecycle
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    PgCard {
+        CardTitle("Touch signals")
+        LabeledRow("Accessibility capture") {
+            StatusChip(if (enabled) "Enabled" else "Disabled", if (enabled) PgKind.Ok else PgKind.Warn)
+        }
+        Text("Counts taps and scroll velocity system-wide as gesture metadata. It never reads screen content. Touch features stay zero while disabled.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.pg.muted,
+            modifier = Modifier.padding(top = 6.dp))
+        OutlinedButton(
+            enabled = !enabled,
+            onClick = {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        ) { Text("Enable in accessibility settings") }
     }
 }
 

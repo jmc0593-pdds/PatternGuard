@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import com.patternguard.data.CaptureRepository
 import com.patternguard.data.ScoreLogEntity
 import com.patternguard.features.FeatureSchema
-import com.patternguard.features.FeatureSet
 import com.patternguard.model.ModelArtifact
 import com.patternguard.model.ModelStore
 import com.patternguard.model.Scorer
@@ -116,7 +115,7 @@ class EnrollmentManager(
                 require(vectors.isNotEmpty()) { "No vectors remain for the original enrollment. Recovery cannot continue." }
                 val inputs = vectors.map {
                     require(it.schemaVersion == FeatureSchema.VERSION) { "Stored vectors use an incompatible extraction schema" }
-                    FeatureSchema.project(it.values.toDoubleArray(), FeatureSet.MOTION_ONLY)
+                    FeatureSchema.project(it.values.toDoubleArray(), com.patternguard.model.ModelConfig.featureSet)
                 }
                 val trained = BaselineTrainer.train(inputs, CALIBRATION_QUANTILE)
                 val finishedEarly = early || !minimumsMet(vectors.size.toLong(), nowMillis() - enrollmentStartedAtMillis)

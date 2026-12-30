@@ -16,13 +16,14 @@ class WindowFeatureExtractor(
         val pressure = RunningStatistics()
         val size = RunningStatistics()
         val scroll = RunningStatistics()
+        var scrollCount = 0L
         val rejected = mutableMapOf<RejectionReason, Int>()
         fun result(session: SessionId, start: Long, end: Long): WindowResult {
             val sensorCounts = SensorKind.entries.associateWith { sensors[it.ordinal][0].count }
-            val gestureCounts = mapOf(GestureType.TAP to taps.count, GestureType.SWIPE to swipeVelocity.count, GestureType.SCROLL to scroll.count)
+            val gestureCounts = mapOf(GestureType.TAP to taps.count, GestureType.SWIPE to swipeVelocity.count, GestureType.SCROLL to scrollCount)
             val metadata = WindowMetadata(session, start, end, sensorCounts, gestureCounts, pressure.count, size.count, rejected)
             if (sensorCounts.values.all { it == 0L } && gestureCounts.values.all { it == 0L }) return WindowResult(null, metadata)
-            val values = mutableListOf(taps.count.toDouble(), swipeVelocity.count.toDouble(), scroll.count.toDouble(),
+            val values = mutableListOf(taps.count.toDouble(), swipeVelocity.count.toDouble(), scrollCount.toDouble(),
                 taps.mean, taps.std, swipeVelocity.mean, swipeVelocity.std, swipeVelocity.max,
                 swipeDistance.mean, pressure.mean, size.mean, scroll.mean)
             sensors.forEach { block ->
@@ -75,8 +76,7 @@ class WindowFeatureExtractor(
 
     private fun aggregateGesture(gesture: GestureEvent) {
         if (gesture.startTimestampNanos < sessionStartNanos || gesture.endTimestampNanos <= gesture.startTimestampNanos ||
-            !gesture.durationMs.isFinite() || gesture.durationMs <= 0 ||
-            !gesture.distancePx.isFinite() || gesture.distancePx < 0 || !gesture.velocityPxMs.isFinite() || gesture.velocityPxMs < 0) {
+            !gesture.durationMs.isFinite() || gesture.durationMs <= 0 || !geometryValid(gesture)) {
             reject(gesture.endTimestampNanos, RejectionReason.INVALID_GEOMETRY)
             return
         }
@@ -89,8 +89,22 @@ class WindowFeatureExtractor(
                 gesture.meanPressure?.takeIf { it.isFinite() && it >= 0 }?.let(b.pressure::add)
                 gesture.meanSize?.takeIf { it.isFinite() && it >= 0 }?.let(b.size::add)
             }
-            GestureType.SCROLL -> b.scroll.add(gesture.velocityPxMs)
+            // SCROLL always counts; the velocity statistic only takes measured
+            // deltas (-1 marks not-observed deltas or unreliable dt).
+            GestureType.SCROLL -> {
+                b.scrollCount++
+                if (gesture.velocityPxMs >= 0 && gesture.velocityPxMs.isFinite()) b.scroll.add(gesture.velocityPxMs)
+            }
         }
+    }
+
+    /** SCROLL may mark distance/velocity not observed (-1); other gestures need finite non-negative geometry. */
+    private fun geometryValid(gesture: GestureEvent): Boolean {
+        val distanceOk = gesture.distancePx.isFinite() && gesture.distancePx >= 0 ||
+            gesture.type == GestureType.SCROLL && gesture.distancePx == -1.0
+        val velocityOk = gesture.velocityPxMs.isFinite() && gesture.velocityPxMs >= 0 ||
+            gesture.type == GestureType.SCROLL && gesture.velocityPxMs == -1.0
+        return distanceOk && velocityOk
     }
 
     fun advanceTo(completedThroughNanos: Long): ExtractionResult {

@@ -5,7 +5,6 @@ import com.patternguard.data.CaptureRepository
 import com.patternguard.enrollment.BaselineTrainer
 import com.patternguard.enrollment.EnrollmentManager
 import com.patternguard.features.FeatureSchema
-import com.patternguard.features.FeatureSet
 import com.patternguard.model.ModelArtifact
 import com.patternguard.model.ModelStore
 import com.patternguard.model.Scorer
@@ -122,7 +121,7 @@ class RetrainManager(
         if (eligible.size < MIN_VECTORS) return Result(Outcome.INSUFFICIENT_VECTORS)
         val total = repository.countVectorsSince(since)
         val inputs = eligible.map {
-            FeatureSchema.project(it.values.toDoubleArray(), FeatureSet.MOTION_ONLY)
+            FeatureSchema.project(it.values.toDoubleArray(), com.patternguard.model.ModelConfig.featureSet)
         }
         val trained = BaselineTrainer.train(inputs, EnrollmentManager.CALIBRATION_QUANTILE)
         modelStore.swap(

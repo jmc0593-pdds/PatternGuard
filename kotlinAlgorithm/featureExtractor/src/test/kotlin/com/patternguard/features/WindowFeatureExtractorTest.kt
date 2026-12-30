@@ -71,6 +71,16 @@ class WindowFeatureExtractorTest {
         assertEquals(1, result.rejectedOutsideWindows[RejectionReason.INVALID_SENSOR])
         assertTrue(result.vectors.isEmpty())
     }
+    @Test fun scrollWithUnknownVelocityCountsWithoutBiasingMean() {
+        val extractor = WindowFeatureExtractor(session, 0, WindowConfig(100))
+        extractor.acceptGesture(GestureEvent(session, 0, 50, GestureType.SCROLL, 50.0, -1.0, -1.0, null, null))
+        extractor.acceptGesture(GestureEvent(session, 50, 80, GestureType.SCROLL, 30.0, 60.0, 2.0, null, null))
+        val result = extractor.finish(200)
+        val vector = result.vectors.single()
+        assertEquals(2.0, vector.values[2])
+        assertEquals(2.0, vector.values[11])
+        assertNull(vector.metadata.rejectedCounts[RejectionReason.INVALID_GEOMETRY])
+    }
     @Test fun invalidDerivedGestureDoesNotEmitVector() {
         val extractor = WindowFeatureExtractor(session, 0)
         extractor.acceptGesture(GestureEvent(session, 0, 100_000_000, GestureType.SWIPE, 100.0, Double.NaN, 1.0, null, null))

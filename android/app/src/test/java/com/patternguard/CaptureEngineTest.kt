@@ -26,6 +26,13 @@ class CaptureEngineTest {
             checkpoint = session
         }
         override suspend fun samples(session: String, start: Long, end: Long) = rows.filter { it.sessionId == session && it.timestampNanos in start until end }
+        val gestureRows = mutableListOf<RawGestureEventEntity>()
+        override suspend fun commitGestures(session: CaptureSessionEntity, gestures: List<RawGestureEventEntity>) {
+            if (fail) throw IllegalStateException("Injected persistence failure")
+            gestureRows.addAll(gestures)
+            checkpoint = session
+        }
+        override suspend fun gestures(session: String, start: Long, end: Long) = gestureRows.filter { it.sessionId == session && it.timestampNanos in start until end }
         override suspend fun commitWindow(session: CaptureSessionEntity, vector: FeatureVectorEntity?) {
             if (fail) throw IllegalStateException("Injected persistence failure")
             vector?.let { vectors[it.sessionId to it.windowStartNanos] = it }
@@ -131,6 +138,61 @@ class CaptureEngineTest {
         values[0] = 99f
         assertEquals(1.0, sample.x, 0.0)
         assertEquals(123456789L, sample.timestampNanos)
+    }
+
+    private fun scrollGesture(time: Long, session: String = "test", distance: Double = 100.0, durationMs: Double = 50.0) =
+        RawGestureEventEntity(sessionId = session, timestampNanos = time, startNanos = time - (durationMs * 1_000_000).toLong(),
+            type = "SCROLL", durationMs = durationMs, distancePx = distance, velocityPxMs = distance / durationMs, ingestedAtMillis = 0)
+
+    @Test fun accessibilityGesturesReachTheWindowVector() = runTest {
+        val clock = Clock()
+        val store = Store()
+        val engine = CaptureEngine(store, clock)
+        engine.start("test", true, true, touch = true)
+        assertTrue(engine.session.touchAvailable)
+        clock.time = duration * 2
+        engine.accept(listOf(sample(1, 1.0)))
+        engine.acceptGestures(listOf(scrollGesture(100_000_000L), scrollGesture(duration + 100_000_000L)))
+        engine.finalizeThrough(duration * 2)
+        val first = store.vectors.getValue("test" to 0L)
+        assertEquals(1L, first.gestureCount)
+        assertEquals(1.0, first.values[2], 0.0)
+        assertEquals(2.0, first.values[11], 0.0)
+        assertEquals(1.0 / 30.0, first.values[28], 0.0001)
+        assertTrue(first.sourceLabels.contains("touch"))
+        assertEquals(1L, store.vectors.getValue("test" to duration).gestureCount)
+    }
+
+    @Test fun staleUnknownAndFutureGesturesAreCountedNotFatal() = runTest {
+        val clock = Clock()
+        val store = Store()
+        val engine = CaptureEngine(store, clock)
+        engine.start("test", true, true, touch = true)
+        clock.time = duration * 2
+        engine.acceptGestures(listOf(
+            scrollGesture(100_000_000L, session = "old"),
+            scrollGesture(200_000_000L).copy(distancePx = -1.0, velocityPxMs = -1.0),
+            scrollGesture(clock.time + 500_000L),
+        ))
+        assertEquals(1L, engine.session.invalidSamples)
+        assertEquals(2, store.gestureRows.size)
+        engine.finalizeThrough(duration * 2)
+        val first = store.vectors.getValue("test" to 0L)
+        assertEquals(1L, first.gestureCount)
+        assertEquals(1.0, first.values[2], 0.0)
+        assertEquals(0.0, first.values[11], 0.0)
+    }
+
+    @Test fun gesturesCrossingWindowStartAreCounted() = runTest {
+        val clock = Clock()
+        val store = Store()
+        val engine = CaptureEngine(store, clock)
+        engine.start("test", true, true, touch = true)
+        clock.time = duration * 2
+        // Started 400 ms before the window it ends in: clamped, not dropped.
+        engine.acceptGestures(listOf(scrollGesture(duration + 100_000_000L, durationMs = 500.0)))
+        engine.finalizeThrough(duration * 2)
+        assertEquals(1L, store.vectors.getValue("test" to duration).gestureCount)
     }
 
     @Test fun converterPreservesDoublePrecisionAndRejectsInvalidPayloads() {
