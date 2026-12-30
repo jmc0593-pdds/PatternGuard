@@ -100,3 +100,36 @@ that they are dead features under MOTION_PLUS_TOUCH.
   for boundary-clamp and unknown-velocity cases.
 - On-device rerun: scroll in apps with `-1` deltas → `scroll_mean_velocity`
   should reflect only measured deltas.
+
+## Implementation status (2026-12-29, commit 3948f1f)
+
+Items 1–6 and 9 implemented; items 7, 8, 10, 11 deferred.
+
+- **Not-observed marker**: `-1.0` is used instead of `NaN` — NaN binds as NULL
+  in SQLite and crashes `raw_gesture_event` inserts (`REAL NOT NULL`). The
+  sentinel matches the platform `scrollDeltaX/Y = -1` convention.
+- Item 2 adds a dedicated `scrollCount` in `Bucket` so unmeasured scrolls
+  increment `scroll_count` without feeding `scroll_mean_velocity`.
+- Item 1 downgrades the session-mismatch `require` in `acceptGestures` to a
+  counted invalid, and `MonitoringForegroundService` drains `touchGestures` /
+  resets `touchDropped` on start, stop, and exit.
+- Items 3–4: `MIN_SCROLL_DT_MS` = 16 ms; gaps > 500 ms emit `velocityPxMs=-1`;
+  `lastScrollAt` is keyed by `packageName/className` and cleared on session
+  change.
+- Item 5 clamps `startNanos` to the window start in `finalizeThrough`.
+- Item 9 caches the uptime→elapsedRealtime offset per bind and allows a 1 ms
+  future tolerance in `acceptGestures` (`GuardConfig.FUTURE_TOLERANCE_NANOS`).
+
+### Verified
+
+- `:featureExtractor:test`, `:app:testDebugUnitTest`, `:app:lintDebug`,
+  `:app:assembleDebug` — all pass, including new tests
+  `scrollWithUnknownVelocityCountsWithoutBiasingMean`,
+  `staleUnknownAndFutureGesturesAreCountedNotFatal`, and
+  `gesturesCrossingWindowStartAreCounted`.
+- On-device (Pixel 8, API 36): scrolls with real deltas produce finite
+  velocities (~1.3–3.5 px/ms); a >500 ms gap produced a row with
+  `dt=500, distancePx=408, velocityPxMs=-1`; the finalized window counted
+  `scroll_count=12` with `scroll_mean_velocity=1.23` computed only over the
+  11 measured velocities. Restarts end cleanly (`STOPPED`/`INTERRUPTED`),
+  `invalidSamples=0`.
