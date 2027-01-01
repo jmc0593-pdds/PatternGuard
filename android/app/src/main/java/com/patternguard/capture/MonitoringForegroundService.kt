@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import com.patternguard.MainActivity
 import com.patternguard.PatternGuardApplication
+import com.patternguard.data.RawContextEventEntity
 import com.patternguard.data.RawSensorEventEntity
 import com.patternguard.extraction.*
 import com.patternguard.features.SensorKind
@@ -22,11 +23,17 @@ class MonitoringForegroundService : Service() {
     private val dropped = AtomicLong()
     private var worker: Job? = null
     private lateinit var source: MotionSensorSource
+    private lateinit var contextCollector: UsageContextCollector
     @Volatile private var stopping = false
 
     override fun onCreate() {
         super.onCreate()
         source = MotionSensorSource(getSystemService(SensorManager::class.java))
+        contextCollector = UsageContextCollector(this) {
+            if (PatternGuardApplication.contextEvents.trySend(it).isFailure) {
+                PatternGuardApplication.contextDropped.incrementAndGet()
+            }
+        }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -45,11 +52,15 @@ class MonitoringForegroundService : Service() {
         try {
             container.ready.await()
             drainTouchQueue()
+            drainContextQueue()
             val availability = source.available()
+            val usageAccess = UsageAccessStatus.isGranted(this)
             val id = "${container.clock.millis()}-${container.clock.nanos()}-${UUID.randomUUID()}"
             engine.start(id, availability.getValue(SensorKind.ACCEL), availability.getValue(SensorKind.GYRO),
-                touch = AccessibilityStatus.isEnabled(this))
+                touch = AccessibilityStatus.isEnabled(this), usage = usageAccess)
             PatternGuardApplication.currentSessionId = id
+            PatternGuardApplication.usageStatsActive = usageAccess
+            contextCollector.start(id, usageAccess)
             initialized = true
             if (!stopping) {
                 val registered = source.start(id) { if (samples.trySend(it).isFailure) dropped.incrementAndGet() }
@@ -57,6 +68,7 @@ class MonitoringForegroundService : Service() {
             }
             val batch = mutableListOf<RawSensorEventEntity>()
             val gestureBatch = mutableListOf<com.patternguard.data.RawGestureEventEntity>()
+            val contextBatch = mutableListOf<RawContextEventEntity>()
             var lastFlush = -1L
             var lastCommit = container.clock.nanos()
             while (currentCoroutineContext().isActive) {
@@ -65,7 +77,10 @@ class MonitoringForegroundService : Service() {
                 while (batch.size < GuardConfig.BATCH_SIZE) batch.add(samples.tryReceive().getOrNull() ?: break)
                 while (gestureBatch.size < GuardConfig.BATCH_SIZE)
                     gestureBatch.add(PatternGuardApplication.touchGestures.tryReceive().getOrNull() ?: break)
+                while (contextBatch.size < GuardConfig.BATCH_SIZE)
+                    contextBatch.add(PatternGuardApplication.contextEvents.tryReceive().getOrNull() ?: break)
                 val now = container.clock.nanos()
+                contextCollector.poll(now)
                 if (batch.size >= GuardConfig.BATCH_SIZE || now - lastCommit >= 500_000_000L || stopping) {
                     engine.accept(batch, dropped.getAndSet(0))
                     batch.clear()
@@ -74,6 +89,10 @@ class MonitoringForegroundService : Service() {
                 if (gestureBatch.isNotEmpty()) {
                     engine.acceptGestures(gestureBatch, PatternGuardApplication.touchDropped.getAndSet(0))
                     gestureBatch.clear()
+                }
+                if (contextBatch.isNotEmpty()) {
+                    engine.acceptContext(contextBatch, PatternGuardApplication.contextDropped.getAndSet(0))
+                    contextBatch.clear()
                 }
                 if (!stopping && now >= engine.session.nextWindowStart + GuardConfig.WINDOW_NANOS && lastFlush != engine.session.nextWindowStart) {
                     source.flush()
@@ -84,6 +103,8 @@ class MonitoringForegroundService : Service() {
                         while (batch.size < GuardConfig.BATCH_SIZE) batch.add(samples.tryReceive().getOrNull() ?: break)
                         while (gestureBatch.size < GuardConfig.BATCH_SIZE)
                             gestureBatch.add(PatternGuardApplication.touchGestures.tryReceive().getOrNull() ?: break)
+                        while (contextBatch.size < GuardConfig.BATCH_SIZE)
+                            contextBatch.add(PatternGuardApplication.contextEvents.tryReceive().getOrNull() ?: break)
                         val full = batch.size == GuardConfig.BATCH_SIZE
                         if (batch.isNotEmpty()) {
                             engine.accept(batch, dropped.getAndSet(0))
@@ -93,10 +114,22 @@ class MonitoringForegroundService : Service() {
                             engine.acceptGestures(gestureBatch, PatternGuardApplication.touchDropped.getAndSet(0))
                             gestureBatch.clear()
                         }
+                        if (contextBatch.isNotEmpty()) {
+                            engine.acceptContext(contextBatch, PatternGuardApplication.contextDropped.getAndSet(0))
+                            contextBatch.clear()
+                        }
                     } while (full)
                     finalizeWithRetry(engine, now - GuardConfig.GRACE_NANOS)
                 }
                 if (stopping && item == null) {
+                    val stopNanos = container.clock.nanos()
+                    contextCollector.flushAll(stopNanos)
+                    while (contextBatch.size < GuardConfig.BATCH_SIZE)
+                        contextBatch.add(PatternGuardApplication.contextEvents.tryReceive().getOrNull() ?: break)
+                    if (contextBatch.isNotEmpty()) {
+                        engine.acceptContext(contextBatch, PatternGuardApplication.contextDropped.getAndSet(0))
+                        contextBatch.clear()
+                    }
                     engine.finalizeThrough(container.clock.nanos())
                     break
                 }
@@ -108,9 +141,12 @@ class MonitoringForegroundService : Service() {
             container.captureError.value = failure
         } finally {
             PatternGuardApplication.currentSessionId = null
+            PatternGuardApplication.usageStatsActive = false
             source.stop()
+            contextCollector.stop()
             samples.close()
             drainTouchQueue()
+            drainContextQueue()
             withContext(NonCancellable) {
                 if (initialized) {
                     try { engine.stop(failure) } catch (_: Exception) { }
@@ -138,12 +174,20 @@ class MonitoringForegroundService : Service() {
         while (PatternGuardApplication.touchGestures.tryReceive().isSuccess) { }
         PatternGuardApplication.touchDropped.set(0)
     }
+    /** Drops queued context rows from a previous session so their stale ids are never ingested. */
+    private fun drainContextQueue() {
+        while (PatternGuardApplication.contextEvents.tryReceive().isSuccess) { }
+        PatternGuardApplication.contextDropped.set(0)
+    }
     private fun requestStop() {
         stopping = true
         PatternGuardApplication.currentSessionId = null
+        PatternGuardApplication.usageStatsActive = false
         source.stop()
+        contextCollector.stop()
         samples.close()
         drainTouchQueue()
+        if (worker == null) drainContextQueue()
         if (worker == null) stopSelf()
     }
     private fun showNotification() {
@@ -162,6 +206,7 @@ class MonitoringForegroundService : Service() {
     }
     override fun onDestroy() {
         source.stop()
+        contextCollector.stop()
         samples.close()
         scope.cancel()
         super.onDestroy()

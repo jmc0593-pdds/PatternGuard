@@ -7,7 +7,7 @@ Decisions recorded 2026-11-27, revised 2026-12-29. When the user asks for projec
 Decision revised 2026-12-29: the capstone includes system-wide touch signals, and the capture pipeline must extend beyond `MOTION_ONLY`. The project targets internal/sideloaded builds; Google Play distribution is not a goal.
 
 - `AccessibilityService` is in scope for system-wide touch. Constraint: it only delivers `AccessibilityEvent`s (touch interaction start/end, clicks, scrolls). It does not expose pointer coordinates, pressure, or contact size, so `swipe_mean_pressure` and `swipe_mean_size` remain not observed outside the app's own UI. In-app raw touch may be captured via `dispatchTouchEvent` for full fidelity.
-- `UsageStatsManager` (session durations, app usage) remains descoped to documented future work.
+- `UsageStatsManager` is in scope since 2026-12-30: app-usage/context features (`distinct_app_count`, `app_switch_count`, `app_usage_entropy`, `top_app_fraction`, `screen_on_fraction`, `session_age_minutes`, `hour_sin/cos`) extend the vector to 37 dims (schema 1.3.0, `MOTION_PLUS_TOUCH_PLUS_USAGE`). Fallback without the special access: `TYPE_WINDOW_STATE_CHANGED` spans via the accessibility service; screen/unlock context comes from a dynamic receiver regardless. Privacy: package names are HMAC-SHA256-keyed (random per-install salt) at the source and never persisted.
 - The model `FeatureSet` must become configurable (`MOTION_ONLY` remains the default for existing baselines; see `FeatureSchema.kt` and `ModelArtifact.kt`).
 
 Known risks accepted with this decision:

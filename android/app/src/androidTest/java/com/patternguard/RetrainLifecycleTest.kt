@@ -44,7 +44,7 @@ class RetrainLifecycleTest {
             sessionId = name, windowStartNanos = index * 30_000_000_000L,
             windowEndNanos = (index + 1) * 30_000_000_000L,
             schemaVersion = FeatureSchema.VERSION,
-            values = List(29) { col -> ((index * 7 + col) % 23).toDouble() },
+            values = List(FeatureSchema.VECTOR_LENGTH) { col -> ((index * 7 + col) % 23).toDouble() },
             accelCount = 10, gyroCount = 10, sourceLabels = "accel,gyro",
             diagnostics = "synthetic", persistedAtMillis = persistedAt,
         )

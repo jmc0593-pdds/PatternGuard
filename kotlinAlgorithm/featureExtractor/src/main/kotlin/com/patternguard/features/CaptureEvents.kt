@@ -8,7 +8,7 @@ value class SessionId(val value: String) {
 enum class TouchAction { DOWN, MOVE, UP, CANCEL }
 enum class SensorKind { ACCEL, GYRO }
 enum class GestureType { TAP, SWIPE, SCROLL }
-enum class RejectionReason { CANCELED, INCOMPLETE, UNCLASSIFIED, NONPOSITIVE_DURATION, INVALID_GEOMETRY, INVALID_SENSOR, UNMATCHED_TOUCH, INVALID_TIMESTAMP }
+enum class RejectionReason { CANCELED, INCOMPLETE, UNCLASSIFIED, NONPOSITIVE_DURATION, INVALID_GEOMETRY, INVALID_SENSOR, UNMATCHED_TOUCH, INVALID_TIMESTAMP, INVALID_CONTEXT }
 
 sealed interface CaptureEvent {
     val sessionId: SessionId
@@ -46,6 +46,48 @@ data class GestureEvent(
     val meanPressure: Double?,
     val meanSize: Double?,
 )
+
+/**
+ * Context row describing who/what the device was doing. Context sources never
+ * persist raw package names: [AppSpanEvent.appKey] is an opaque hash.
+ */
+sealed interface ContextEvent : CaptureEvent {
+    /** Wall-clock epoch millis attached by the source so the extractor can derive time-of-day. */
+    val wallClockMillis: Long
+    /** Wall-clock epoch millis when the current interactive (unlocked) session began; 0 when unknown. */
+    val sessionStartMillis: Long
+}
+
+/** Foreground interval of one app; may span window boundaries and is clipped per bucket. */
+data class AppSpanEvent(
+    override val sessionId: SessionId,
+    val startTimestampNanos: Long,
+    /** Span end; ordering key, like gesture end timestamps. */
+    override val timestampNanos: Long,
+    val appKey: String,
+    override val wallClockMillis: Long,
+    override val sessionStartMillis: Long = 0L,
+) : ContextEvent {
+    init { require(appKey.isNotBlank()) { "App key must not be blank" } }
+}
+
+/** Screen-interactive interval; [interactive]=false rows delimit off periods. */
+data class ScreenSpanEvent(
+    override val sessionId: SessionId,
+    val startTimestampNanos: Long,
+    override val timestampNanos: Long,
+    val interactive: Boolean,
+    override val wallClockMillis: Long,
+    override val sessionStartMillis: Long = 0L,
+) : ContextEvent
+
+/** Periodic heartbeat so time-of-day/session-age populate even without app or screen rows. */
+data class ContextTickEvent(
+    override val sessionId: SessionId,
+    override val timestampNanos: Long,
+    override val wallClockMillis: Long,
+    override val sessionStartMillis: Long = 0L,
+) : ContextEvent
 
 data class GestureThresholds(
     val tapMaxDurationMs: Double = 200.0,

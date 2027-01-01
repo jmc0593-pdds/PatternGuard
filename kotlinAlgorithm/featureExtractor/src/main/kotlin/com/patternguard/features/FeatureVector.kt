@@ -9,6 +9,7 @@ class WindowMetadata internal constructor(
     val pressureGestureCount: Long,
     val sizeGestureCount: Long,
     rejectedCounts: Map<RejectionReason, Int>,
+    val contextObserved: Boolean = false,
 ) {
     private val sensors = sensorCounts.toMap()
     private val gestures = gestureCounts.toMap()
@@ -19,6 +20,7 @@ class WindowMetadata internal constructor(
     val availableSources: Set<String> get() = buildSet {
         sensors.filterValues { it > 0 }.keys.forEach { add(it.name.lowercase()) }
         if (gestures.values.any { it > 0 }) add("touch")
+        if (contextObserved) add("usage")
     }
     val schemaVersion: String get() = FeatureSchema.VERSION
 }

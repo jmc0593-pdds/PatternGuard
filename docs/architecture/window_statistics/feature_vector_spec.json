@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.2.0",
+  "schema_version": "1.3.0",
   "status": "candidate",
-  "description": "Feature vector specification for the PatternGuard on-device feature extractor. Candidate design pending reference-case and HMOG validation. Schema 1.2.0 defines accelerometer features over linear acceleration (gravity removed); schema 1.1.0 included gravity.",
+  "description": "Feature vector specification for the PatternGuard on-device feature extractor. Candidate design pending reference-case and HMOG validation. Schema 1.3.0 adds eight app-usage/context dimensions (29-36) from UsageStatsManager/AccessibilityService spans and screen-unlock tracking; schema 1.2.0 defined accelerometer features over linear acceleration (gravity removed); schema 1.1.0 included gravity.",
   "window": {
     "duration_ms": 15000,
     "step_ms": 15000,
@@ -10,7 +10,7 @@
     "comparable_across_durations": false,
     "notes": "Each window duration is a separate training/evaluation configuration; vectors from different durations must not be mixed."
   },
-  "vector_length": 29,
+  "vector_length": 37,
   "computation": {
     "precision": "double",
     "std_dev": "population",
@@ -51,7 +51,15 @@
     { "index": 25, "name": "gyro_std_z",           "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Population standard deviation of Z-axis gyroscope values" },
     { "index": 26, "name": "gyro_max_magnitude",   "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Maximum per-sample gyroscope magnitude" },
     { "index": 27, "name": "gyro_std_magnitude",   "type": "float", "unit": "rad/s",       "source": "gyro",   "description": "Population standard deviation of per-sample gyroscope magnitude" },
-    { "index": 28, "name": "gesture_density",      "type": "float", "unit": "gestures/s",  "source": "hybrid", "description": "Total gestures divided by window duration in seconds" }
+    { "index": 28, "name": "gesture_density",      "type": "float", "unit": "gestures/s",  "source": "hybrid", "description": "Total gestures divided by window duration in seconds" },
+    { "index": 29, "name": "distinct_app_count",   "type": "int",   "unit": "count",       "source": "usage",  "description": "Distinct hashed app keys with foreground time in the window" },
+    { "index": 30, "name": "app_switch_count",     "type": "int",   "unit": "count",       "source": "usage",  "description": "Foreground-app transitions observed in the window" },
+    { "index": 31, "name": "app_usage_entropy",    "type": "float", "unit": "bits",        "source": "usage",  "description": "Shannon entropy over per-app clipped foreground time" },
+    { "index": 32, "name": "top_app_fraction",     "type": "float", "unit": "fraction",    "source": "usage",  "description": "Dominant app's share of tracked foreground time" },
+    { "index": 33, "name": "screen_on_fraction",   "type": "float", "unit": "fraction",    "source": "usage",  "description": "Fraction of the window with the screen interactive" },
+    { "index": 34, "name": "session_age_minutes",  "type": "float", "unit": "minutes",     "source": "usage",  "description": "Minutes since the current interactive (unlocked) session began, at window end" },
+    { "index": 35, "name": "hour_sin",             "type": "float", "unit": "cyclic",      "source": "usage",  "description": "Sine component of the wall-clock hour at window end" },
+    { "index": 36, "name": "hour_cos",             "type": "float", "unit": "cyclic",      "source": "usage",  "description": "Cosine component of the wall-clock hour at window end" }
   ],
   "quality_policy": {
     "reject_non_finite_samples": true,

@@ -48,9 +48,9 @@ class ModelLifecycleTest {
                 db.version = 2
             }
             val room = androidx.room.Room.databaseBuilder(context, com.patternguard.data.PatternGuardDatabase::class.java, name)
-                .addMigrations(com.patternguard.data.MIGRATION_2_3, com.patternguard.data.MIGRATION_3_4).build()
+                .addMigrations(com.patternguard.data.MIGRATION_2_3, com.patternguard.data.MIGRATION_3_4, com.patternguard.data.MIGRATION_4_5).build()
             try {
-                val vector = room.captureDao().vectorsSince(0).single()
+                val vector = room.captureDao().vectorsSince(0, "1.1.0").single()
                 assertEquals(1L, vector.id)
                 assertEquals(List(29) { it.toDouble() }, vector.values)
                 assertEquals(1_800_000_000_000L, vector.persistedAtMillis)
@@ -72,7 +72,7 @@ class ModelLifecycleTest {
         val before = container.repository.vectorsSince(0)
         assertEquals(args.getString("expectedVectors")!!.toInt(), before.size)
         val artifact = container.modelStore.load()!!
-        val probe = List(29) { it / 10.0 }
+        val probe = List(com.patternguard.features.FeatureSchema.VECTOR_LENGTH) { it / 10.0 }
         val first = Scorer(ModelStore(File(context.filesDir, "model"))).evaluate(probe)!!
         val second = Scorer(ModelStore(File(context.filesDir, "model"))).evaluate(probe)!!
         assertEquals(first, second)
@@ -98,7 +98,7 @@ class ModelLifecycleTest {
         val original = artifact()
         store.swap(original)
         val restored = store.load()!!
-        val probe = DoubleArray(17) { it.toDouble() }
+        val probe = DoubleArray(original.forest.let { com.patternguard.features.FeatureSchema.indices(ModelConfig.featureSet).size }) { it.toDouble() }
         assertEquals(IsolationForest.restore(original.forest).anomalyScore(probe), IsolationForest.restore(restored.forest).anomalyScore(probe), 0.0)
         store.swap(original.copy(threshold = 0.7))
         assertEquals(0.7, store.load()!!.threshold, 0.0)
@@ -107,7 +107,7 @@ class ModelLifecycleTest {
     @Test fun firstAnomalyCallLoadsBaseline() = withStore { _, directory ->
         File(directory, ModelStore.FILE_NAME).writeText(artifact().copy(threshold = 1.0).toJson().toString())
         val scorer = Scorer(ModelStore(directory))
-        assertEquals(false, scorer.isAnomaly(List(29) { 0.0 }))
+        assertEquals(false, scorer.isAnomaly(List(com.patternguard.features.FeatureSchema.VECTOR_LENGTH) { 0.0 }))
         assertEquals(1.0, scorer.threshold()!!, 0.0)
     }
 
@@ -129,7 +129,7 @@ class ModelLifecycleTest {
             { it.getJSONObject("config").put("numberOfTrees", 1) },
             { it.put("training_vectors", 0) },
             { it.put("trained_at", "invalid") },
-            { it.getJSONObject("model_input").getJSONArray("indices").put(0, 0) },
+            { it.getJSONObject("model_input").getJSONArray("indices").put(0, 99) },
             { it.getJSONArray("trees").getJSONObject(0).put("leafSize", 1).put("feature", 0) },
         )
         mutations.forEach { mutate ->
@@ -146,7 +146,7 @@ class ModelLifecycleTest {
         assertEquals("not json", file.readText())
         file.writeText(artifact().toJson().toString())
         val scorer = Scorer(store)
-        val vector = List(29) { 0.0 }
+        val vector = List(com.patternguard.features.FeatureSchema.VECTOR_LENGTH) { 0.0 }
         val score = scorer.score(vector)!!
         store.swap(artifact().copy(threshold = score))
         scorer.invalidate()

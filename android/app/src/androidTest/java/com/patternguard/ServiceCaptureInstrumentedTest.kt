@@ -42,7 +42,7 @@ class ServiceCaptureInstrumentedTest {
             second = runBlocking { repository.latestVector.first() }
             second?.sessionId == id && second!!.windowStartNanos > first!!.windowStartNanos
         }
-        assertEquals(29, second!!.values.size)
+        assertEquals(com.patternguard.features.FeatureSchema.VECTOR_LENGTH, second!!.values.size)
         assertTrue(second!!.accelCount > 0 || second!!.gyroCount > 0)
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Stop capture"))
         compose.onNodeWithText("Stop capture", substring = false).performClick()

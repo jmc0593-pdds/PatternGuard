@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.patternguard.PatternGuardApplication
+import com.patternguard.data.ContextKind
+import com.patternguard.data.RawContextEventEntity
 import com.patternguard.data.RawGestureEventEntity
 import com.patternguard.features.GestureType
 import kotlin.math.hypot
@@ -25,6 +27,10 @@ class TouchCaptureAccessibilityService : AccessibilityService() {
     private var observedSessionId: String? = null
     /** uptime→elapsedRealtime offset, captured once per bind to avoid per-event jitter. */
     private var clockOffsetNanos = 0L
+    /** Fallback app-foreground tracking, used only when UsageStats access is missing. */
+    private var fallbackPackage: String? = null
+    private var fallbackSpanStartNanos = -1L
+    private var lastFallbackEmitNanos = -1L
 
     override fun onServiceConnected() {
         clockOffsetNanos = SystemClock.elapsedRealtimeNanos() - SystemClock.uptimeMillis() * 1_000_000L
@@ -36,6 +42,21 @@ class TouchCaptureAccessibilityService : AccessibilityService() {
         if (sessionId != observedSessionId) {
             observedSessionId = sessionId
             lastScrollAt.clear()
+            fallbackPackage = null
+            fallbackSpanStartNanos = -1L
+            lastFallbackEmitNanos = -1L
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !PatternGuardApplication.usageStatsActive) {
+            trackFallbackApp(event, sessionId)
+            return
+        }
+        if (!PatternGuardApplication.usageStatsActive && fallbackPackage != null) {
+            val now = eventTimeNanos(event)
+            if (now - lastFallbackEmitNanos >= FALLBACK_FLUSH_NANOS) {
+                flushFallbackSpan(now, sessionId)
+                fallbackSpanStartNanos = now
+                lastFallbackEmitNanos = now
+            }
         }
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
@@ -81,6 +102,46 @@ class TouchCaptureAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Fallback foreground-app tracking driven by window-state events. Emits
+     * hashed APP_SPAN rows only while UsageStats access is missing; a span is
+     * flushed on app changes and throttled on long stays so spans remain
+     * shorter than a window. Flushes from other event types keep span ends
+     * fresh without emitting duplicates.
+     */
+    private fun trackFallbackApp(event: AccessibilityEvent, sessionId: String) {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == "com.android.systemui" || pkg == currentImePackage()) return
+        val end = eventTimeNanos(event)
+        if (pkg == fallbackPackage) return
+        flushFallbackSpan(end, sessionId)
+        fallbackPackage = pkg
+        fallbackSpanStartNanos = end
+        lastFallbackEmitNanos = end
+    }
+
+    private fun currentImePackage(): String? =
+        android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+
+    private fun flushFallbackSpan(end: Long, sessionId: String) {
+        val pkg = fallbackPackage ?: return
+        if (fallbackSpanStartNanos < 0 || end <= fallbackSpanStartNanos) return
+        val nowMillis = System.currentTimeMillis()
+        forwardContext(
+            RawContextEventEntity(
+                sessionId = sessionId, timestampNanos = end, startNanos = fallbackSpanStartNanos,
+                kind = ContextKind.APP_SPAN, appKey = UsageAccessStatus.appKey(this, pkg), wallClockMillis = nowMillis,
+                ingestedAtMillis = nowMillis)
+        )
+    }
+
+    private fun forwardContext(entity: RawContextEventEntity) {
+        if (PatternGuardApplication.contextEvents.trySend(entity).isFailure) {
+            PatternGuardApplication.contextDropped.incrementAndGet()
+        }
+    }
+
     private fun forward(entity: RawGestureEventEntity) {
         if (PatternGuardApplication.touchGestures.trySend(entity).isFailure) {
             PatternGuardApplication.touchDropped.incrementAndGet()
@@ -106,5 +167,7 @@ class TouchCaptureAccessibilityService : AccessibilityService() {
         /** One frame: same-timestamp batched events should not inflate velocity. */
         const val MIN_SCROLL_DT_MS = 16L
         const val MAX_SCROLL_DT_MS = 500L
+        /** Keep fallback app spans shorter than a window during long stays. */
+        const val FALLBACK_FLUSH_NANOS = 10_000_000_000L
     }
 }

@@ -33,6 +33,14 @@ class CaptureEngineTest {
             checkpoint = session
         }
         override suspend fun gestures(session: String, start: Long, end: Long) = gestureRows.filter { it.sessionId == session && it.timestampNanos in start until end }
+        val contextRows = mutableListOf<RawContextEventEntity>()
+        override suspend fun commitContext(session: CaptureSessionEntity, events: List<RawContextEventEntity>) {
+            if (fail) throw IllegalStateException("Injected persistence failure")
+            contextRows.addAll(events)
+            checkpoint = session
+        }
+        override suspend fun contextEvents(session: String, start: Long, end: Long) =
+            contextRows.filter { it.sessionId == session && it.timestampNanos >= start && it.startNanos < end }
         override suspend fun commitWindow(session: CaptureSessionEntity, vector: FeatureVectorEntity?) {
             if (fail) throw IllegalStateException("Injected persistence failure")
             vector?.let { vectors[it.sessionId to it.windowStartNanos] = it }
@@ -52,7 +60,7 @@ class CaptureEngineTest {
         engine.accept(listOf(sample(duration, 9.0), sample(2, 3.0), sample(1, 1.0), sample(1, 2.0, kind = "GYRO")))
         engine.finalizeThrough(duration * 2)
         val first = store.vectors.getValue("test" to 0L)
-        assertEquals(29, first.values.size)
+        assertEquals(37, first.values.size)
         assertTrue(first.values.all(Double::isFinite))
         assertEquals(2.0, first.values[12], 0.0)
         assertEquals(2L, first.accelCount)
@@ -193,6 +201,52 @@ class CaptureEngineTest {
         engine.acceptGestures(listOf(scrollGesture(duration + 100_000_000L, durationMs = 500.0)))
         engine.finalizeThrough(duration * 2)
         assertEquals(1L, store.vectors.getValue("test" to duration).gestureCount)
+    }
+
+    private fun appSpan(startNanos: Long, endNanos: Long, appKey: String = "aa", session: String = "test", wall: Long = 1_700_000_000_000L) =
+        RawContextEventEntity(sessionId = session, timestampNanos = endNanos, startNanos = startNanos, kind = com.patternguard.data.ContextKind.APP_SPAN,
+            appKey = appKey, wallClockMillis = wall, sessionStartMillis = wall - 120_000L, ingestedAtMillis = 0)
+
+    @Test fun contextRowsReachTheWindowVector() = runTest {
+        val clock = Clock()
+        val store = Store()
+        val engine = CaptureEngine(store, clock)
+        engine.start("test", true, true, usage = true)
+        assertTrue(engine.session.usageAvailable)
+        clock.time = duration * 2
+        engine.accept(listOf(sample(1, 1.0)))
+        engine.acceptContext(listOf(
+            appSpan(0, duration / 2),
+            appSpan(duration / 2, duration, "bb"),
+            appSpan(duration, duration + 100_000_000L),
+        ))
+        assertEquals(3, store.contextRows.size)
+        engine.finalizeThrough(duration * 2)
+        val first = store.vectors.getValue("test" to 0L)
+        assertEquals(37, first.values.size)
+        assertEquals(2.0, first.values[29], 0.0)
+        assertEquals(2.0, first.values[30], 0.0)
+        assertEquals(1.0, first.values[31], 0.001)
+        assertEquals(2.0, first.values[34], 0.01)
+        assertTrue(first.sourceLabels.contains("usage"))
+        val second = store.vectors.getValue("test" to duration)
+        assertEquals(1.0, second.values[29], 0.0)
+    }
+
+    @Test fun malformedAndStaleContextRowsAreCountedNotFatal() = runTest {
+        val clock = Clock()
+        val store = Store()
+        val engine = CaptureEngine(store, clock)
+        engine.start("test", true, true, usage = true)
+        clock.time = duration * 2
+        engine.acceptContext(listOf(
+            appSpan(0, 100_000_000L, session = "old"),
+            appSpan(0, 100_000_000L).copy(appKey = null),
+            appSpan(200_000_000L, 100_000_000L),
+            appSpan(0, clock.time + 2_000_000L),
+        ))
+        assertEquals(4L, engine.session.invalidSamples)
+        assertTrue(store.contextRows.isEmpty())
     }
 
     @Test fun converterPreservesDoublePrecisionAndRejectsInvalidPayloads() {

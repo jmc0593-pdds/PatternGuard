@@ -20,13 +20,13 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
     var onVectorCommitted: (suspend (FeatureVectorEntity) -> Unit)? = null
 
     fun vectorCountSince(sinceMillis: Long) = dao.observeVectorCountSince(sinceMillis)
-    suspend fun vectorsSince(sinceMillis: Long) = dao.vectorsSince(sinceMillis)
+    suspend fun vectorsSince(sinceMillis: Long) = dao.vectorsSince(sinceMillis, com.patternguard.features.FeatureSchema.VERSION)
     suspend fun insertScore(score: ScoreLogEntity) = dao.insertScore(score)
     val unreviewedAnomalyCount = dao.observeUnreviewedAnomalyCount()
     val reviewedAnomalyCount = dao.observeReviewedAnomalyCount()
     fun recentScores(limit: Int) = dao.observeRecentScores(limit)
     suspend fun retrainVectors(sinceMillis: Long, excludeUnreviewedAlerts: Boolean) =
-        dao.retrainVectors(sinceMillis, excludeUnreviewedAlerts)
+        dao.retrainVectors(sinceMillis, excludeUnreviewedAlerts, com.patternguard.features.FeatureSchema.VERSION)
     suspend fun countVectorsSince(sinceMillis: Long) = dao.countVectorsSince(sinceMillis)
     suspend fun labelVectors(ids: List<Long>, label: String) = dao.labelVectors(ids, label)
     suspend fun labelAllUnreviewedAlerts(label: String) = dao.labelAllUnreviewedAlerts(label)
@@ -40,6 +40,7 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
             dao.deleteAllVectors()
             dao.deleteAllRaw()
             dao.deleteAllGestures()
+            dao.deleteAllContext()
         }
     }
 
@@ -47,6 +48,7 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
         db.withTransaction {
             dao.interruptStaleSessions()
             dao.deleteInactiveRaw("", nowMillis - GuardConfig.RAW_RETENTION_MILLIS)
+            dao.deleteInactiveContext("", nowMillis - GuardConfig.RAW_RETENTION_MILLIS)
             dao.deleteVectorsBefore(nowMillis - GuardConfig.VECTOR_RETENTION_MILLIS)
             dao.deleteOldSessions("", nowMillis - GuardConfig.VECTOR_RETENTION_MILLIS)
         }
@@ -66,6 +68,13 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
         }
     }
     override suspend fun gestures(session: String, start: Long, end: Long) = dao.gestures(session, start, end)
+    override suspend fun commitContext(session: CaptureSessionEntity, events: List<RawContextEventEntity>) {
+        db.withTransaction {
+            if (events.isNotEmpty()) dao.insertContext(events)
+            dao.saveSession(session)
+        }
+    }
+    override suspend fun contextEvents(session: String, start: Long, end: Long) = dao.contextEvents(session, start, end)
     override suspend fun commitWindow(session: CaptureSessionEntity, vector: FeatureVectorEntity?) {
         db.withTransaction {
             vector?.let {
@@ -91,6 +100,8 @@ class CaptureRepository(private val db: PatternGuardDatabase) : CaptureStore {
             dao.deleteInactiveRaw(session.id, nowMillis - GuardConfig.RAW_RETENTION_MILLIS)
             dao.deleteGesturesBefore(session.id, session.nextWindowStart - GuardConfig.RAW_RETENTION_NANOS)
             dao.deleteInactiveGestures(session.id, nowMillis - GuardConfig.RAW_RETENTION_MILLIS)
+            dao.deleteContextBefore(session.id, session.nextWindowStart - GuardConfig.RAW_RETENTION_NANOS)
+            dao.deleteInactiveContext(session.id, nowMillis - GuardConfig.RAW_RETENTION_MILLIS)
             dao.deleteVectorsBefore(nowMillis - GuardConfig.VECTOR_RETENTION_MILLIS)
             dao.deleteOldSessions(session.id, nowMillis - GuardConfig.VECTOR_RETENTION_MILLIS)
         }

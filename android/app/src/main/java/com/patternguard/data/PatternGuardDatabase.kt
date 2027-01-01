@@ -14,6 +14,7 @@ data class CaptureSessionEntity(
     val accelAvailable: Boolean = false,
     val gyroAvailable: Boolean = false,
     val touchAvailable: Boolean = false,
+    val usageAvailable: Boolean = false,
     val samples: Long = 0,
     val lateSamples: Long = 0,
     val partialSamples: Long = 0,
@@ -49,6 +50,26 @@ data class RawGestureEventEntity(
     val ingestedAtMillis: Long,
 )
 
+enum class ContextKind { APP_SPAN, SCREEN_SPAN, TICK }
+
+@Entity(tableName = "raw_context_event", indices = [Index(value = ["sessionId", "timestampNanos"])])
+data class RawContextEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: String,
+    /** Row ordering key: span end for spans, tick time for ticks. */
+    val timestampNanos: Long,
+    /** Span start; equals timestampNanos for ticks. */
+    val startNanos: Long,
+    val kind: ContextKind,
+    /** HMAC-SHA256-truncated app key for APP_SPAN; raw package names are never stored. */
+    val appKey: String? = null,
+    /** Screen-interactive flag for SCREEN_SPAN; null otherwise. */
+    val interactive: Boolean? = null,
+    val wallClockMillis: Long,
+    val sessionStartMillis: Long = 0,
+    val ingestedAtMillis: Long,
+)
+
 @Entity(tableName = "feature_vector", indices = [Index(value = ["sessionId", "windowStartNanos", "windowEndNanos"], unique = true)])
 data class FeatureVectorEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -79,13 +100,17 @@ data class ScoreLogEntity(
     val persistedAtMillis: Long,
 )
 
+private val VALID_VECTOR_SIZES = setOf(29, 37)
+
 class VectorConverters {
+    @TypeConverter fun encodeKind(kind: ContextKind): String = kind.name
+    @TypeConverter fun decodeKind(value: String): ContextKind = ContextKind.valueOf(value)
     @TypeConverter fun encode(values: List<Double>): String {
-        require(values.size == 29 && values.all(Double::isFinite))
+        require(values.size in VALID_VECTOR_SIZES && values.all(Double::isFinite))
         return values.joinToString(",")
     }
     @TypeConverter fun decode(value: String): List<Double> = value.split(',').map(String::toDouble).also {
-        require(it.size == 29 && it.all(Double::isFinite))
+        require(it.size in VALID_VECTOR_SIZES && it.all(Double::isFinite))
     }
 }
 
@@ -104,6 +129,9 @@ interface CaptureDao {
     @Insert suspend fun insertGestures(gestures: List<RawGestureEventEntity>)
     @Query("SELECT * FROM raw_gesture_event WHERE sessionId = :session AND timestampNanos >= :start AND timestampNanos < :end ORDER BY timestampNanos, id")
     suspend fun gestures(session: String, start: Long, end: Long): List<RawGestureEventEntity>
+    @Insert suspend fun insertContext(events: List<RawContextEventEntity>)
+    @Query("SELECT * FROM raw_context_event WHERE sessionId = :session AND timestampNanos >= :start AND timestampNanos < :end ORDER BY timestampNanos, id")
+    suspend fun contextEvents(session: String, start: Long, end: Long): List<RawContextEventEntity>
     @Upsert suspend fun saveVector(vector: FeatureVectorEntity)
     @Query("SELECT * FROM feature_vector WHERE sessionId = :session AND windowStartNanos = :start AND windowEndNanos = :end LIMIT 1")
     suspend fun vector(session: String, start: Long, end: Long): FeatureVectorEntity?
@@ -114,8 +142,8 @@ interface CaptureDao {
     fun observeVectorCountSince(since: Long): Flow<Long>
     @Query("SELECT COUNT(*) FROM feature_vector WHERE persistedAtMillis >= :since")
     suspend fun countVectorsSince(since: Long): Long
-    @Query("SELECT * FROM feature_vector WHERE persistedAtMillis >= :since ORDER BY persistedAtMillis, id")
-    suspend fun vectorsSince(since: Long): List<FeatureVectorEntity>
+    @Query("SELECT * FROM feature_vector WHERE persistedAtMillis >= :since AND schemaVersion = :schemaVersion ORDER BY persistedAtMillis, id")
+    suspend fun vectorsSince(since: Long, schemaVersion: String): List<FeatureVectorEntity>
 
     /**
      * Vectors eligible for periodic retraining. Confirmed intruders are always
@@ -127,11 +155,12 @@ interface CaptureDao {
         "ON s.sessionId = v.sessionId AND s.windowStartNanos = v.windowStartNanos " +
         "AND s.windowEndNanos = v.windowEndNanos " +
         "WHERE v.persistedAtMillis >= :since " +
+        "AND v.schemaVersion = :schemaVersion " +
         "AND (v.ownerLabel IS NULL OR v.ownerLabel != 'INTRUDER') " +
         "AND (:excludeUnreviewedAlerts = 0 OR s.id IS NULL OR s.alert = 0 OR v.ownerLabel = 'OWNER') " +
         "ORDER BY v.persistedAtMillis, v.id"
     )
-    suspend fun retrainVectors(since: Long, excludeUnreviewedAlerts: Boolean): List<FeatureVectorEntity>
+    suspend fun retrainVectors(since: Long, excludeUnreviewedAlerts: Boolean, schemaVersion: String): List<FeatureVectorEntity>
 
     @Query("UPDATE feature_vector SET ownerLabel = :label WHERE id IN (:ids)")
     suspend fun labelVectors(ids: List<Long>, label: String)
@@ -189,6 +218,7 @@ interface CaptureDao {
     @Query("DELETE FROM feature_vector") suspend fun deleteAllVectors()
     @Query("DELETE FROM raw_sensor_event") suspend fun deleteAllRaw()
     @Query("DELETE FROM raw_gesture_event") suspend fun deleteAllGestures()
+    @Query("DELETE FROM raw_context_event") suspend fun deleteAllContext()
     @Query("DELETE FROM raw_sensor_event WHERE sessionId = :session AND timestampNanos < :cutoff")
     suspend fun deleteRawBefore(session: String, cutoff: Long)
     @Query("DELETE FROM raw_sensor_event WHERE sessionId != :active AND ingestedAtMillis < :cutoff")
@@ -197,6 +227,10 @@ interface CaptureDao {
     suspend fun deleteGesturesBefore(session: String, cutoff: Long)
     @Query("DELETE FROM raw_gesture_event WHERE sessionId != :active AND ingestedAtMillis < :cutoff")
     suspend fun deleteInactiveGestures(active: String, cutoff: Long)
+    @Query("DELETE FROM raw_context_event WHERE sessionId = :session AND timestampNanos < :cutoff")
+    suspend fun deleteContextBefore(session: String, cutoff: Long)
+    @Query("DELETE FROM raw_context_event WHERE sessionId != :active AND ingestedAtMillis < :cutoff")
+    suspend fun deleteInactiveContext(active: String, cutoff: Long)
     @Query("DELETE FROM feature_vector WHERE persistedAtMillis < :cutoff")
     suspend fun deleteVectorsBefore(cutoff: Long)
     @Query("DELETE FROM capture_session WHERE id != :active AND startedAtMillis < :cutoff AND state != 'RUNNING'")
@@ -245,9 +279,26 @@ val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
     }
 }
 
+val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `raw_context_event` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`sessionId` TEXT NOT NULL, `timestampNanos` INTEGER NOT NULL, " +
+                "`startNanos` INTEGER NOT NULL, `kind` TEXT NOT NULL, " +
+                "`appKey` TEXT, `interactive` INTEGER, " +
+                "`wallClockMillis` INTEGER NOT NULL, " +
+                "`sessionStartMillis` INTEGER NOT NULL DEFAULT 0, " +
+                "`ingestedAtMillis` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_raw_context_event_sessionId_timestampNanos` ON `raw_context_event` (`sessionId`, `timestampNanos`)")
+        db.execSQL("ALTER TABLE `capture_session` ADD COLUMN `usageAvailable` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
-    entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, RawGestureEventEntity::class, FeatureVectorEntity::class, ScoreLogEntity::class],
-    version = 4, exportSchema = true,
+    entities = [CaptureSessionEntity::class, RawSensorEventEntity::class, RawGestureEventEntity::class, RawContextEventEntity::class, FeatureVectorEntity::class, ScoreLogEntity::class],
+    version = 5, exportSchema = true,
 )
 @TypeConverters(VectorConverters::class)
 abstract class PatternGuardDatabase : RoomDatabase() {

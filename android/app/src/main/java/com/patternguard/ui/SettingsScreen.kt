@@ -66,6 +66,7 @@ fun SettingsScreen(
         RetrainingCard(retrainStatus, retrainBusy, onRetrainToggle, onPolicy, onRetrainNow)
         retrainError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         TouchCaptureCard()
+        UsageStatsCard()
 
         PgCard {
             CardTitle("Privacy")
@@ -193,6 +194,41 @@ private fun TouchCaptureCard() {
             },
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         ) { Text("Enable in accessibility settings") }
+    }
+}
+
+@Composable
+private fun UsageStatsCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var granted by remember { mutableStateOf(com.patternguard.capture.UsageAccessStatus.isGrantedFast(context)) }
+    DisposableEffect(Unit) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                granted = com.patternguard.capture.UsageAccessStatus.isGrantedFast(context)
+            }
+        }
+        val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+            ?: (context as? androidx.activity.ComponentActivity)?.lifecycle
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    PgCard {
+        CardTitle("App usage signals")
+        LabeledRow("Usage access") {
+            StatusChip(if (granted) "Granted" else "Not granted", if (granted) PgKind.Ok else PgKind.Warn)
+        }
+        Text("Counts which apps are in the foreground and when, as hashed identifiers only — app names are never stored. Without it, accessibility window events provide a partial fallback.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.pg.muted,
+            modifier = Modifier.padding(top = 6.dp))
+        OutlinedButton(
+            enabled = !granted,
+            onClick = {
+                context.startActivity(
+                    com.patternguard.capture.UsageAccessStatus.settingsIntent()
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        ) { Text("Grant usage access") }
     }
 }
 

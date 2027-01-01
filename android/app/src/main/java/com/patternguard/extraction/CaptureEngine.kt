@@ -2,6 +2,8 @@ package com.patternguard.extraction
 
 import com.patternguard.data.CaptureSessionEntity
 import com.patternguard.data.FeatureVectorEntity
+import com.patternguard.data.ContextKind
+import com.patternguard.data.RawContextEventEntity
 import com.patternguard.data.RawGestureEventEntity
 import com.patternguard.data.RawSensorEventEntity
 import com.patternguard.features.*
@@ -29,6 +31,8 @@ interface CaptureStore {
     suspend fun samples(session: String, start: Long, end: Long): List<RawSensorEventEntity>
     suspend fun commitGestures(session: CaptureSessionEntity, gestures: List<RawGestureEventEntity>)
     suspend fun gestures(session: String, start: Long, end: Long): List<RawGestureEventEntity>
+    suspend fun commitContext(session: CaptureSessionEntity, events: List<RawContextEventEntity>)
+    suspend fun contextEvents(session: String, start: Long, end: Long): List<RawContextEventEntity>
     suspend fun commitWindow(session: CaptureSessionEntity, vector: FeatureVectorEntity?)
     suspend fun cleanup(session: CaptureSessionEntity, nowMillis: Long)
 }
@@ -37,10 +41,10 @@ class CaptureEngine(private val store: CaptureStore, private val clock: CaptureC
     lateinit var session: CaptureSessionEntity
         private set
 
-    suspend fun start(id: String, accel: Boolean, gyro: Boolean, touch: Boolean = false) {
+    suspend fun start(id: String, accel: Boolean, gyro: Boolean, touch: Boolean = false, usage: Boolean = false) {
         val start = clock.nanos()
         val initial = CaptureSessionEntity(id, start, clock.millis(), WindowConfig(GuardConfig.WINDOW_NANOS).firstCompleteStart(start),
-            accelAvailable = accel, gyroAvailable = gyro, touchAvailable = touch)
+            accelAvailable = accel, gyroAvailable = gyro, touchAvailable = touch, usageAvailable = usage)
         store.saveSession(initial)
         session = initial
         store.cleanup(session, clock.millis())
@@ -109,6 +113,36 @@ class CaptureEngine(private val store: CaptureStore, private val clock: CaptureC
         session = updated
     }
 
+    suspend fun acceptContext(events: List<RawContextEventEntity>, dropped: Long = 0) {
+        var late = 0L
+        var invalid = 0L
+        var partial = 0L
+        val firstWindow = WindowConfig(GuardConfig.WINDOW_NANOS).firstCompleteStart(session.startNanos)
+        val nowNanos = clock.nanos()
+        val accepted = events.filter { event ->
+            if (event.sessionId != session.id) { invalid++; return@filter false }
+            val kindValid = when (event.kind) {
+                ContextKind.APP_SPAN -> !event.appKey.isNullOrBlank()
+                ContextKind.SCREEN_SPAN -> event.interactive != null
+                ContextKind.TICK -> true
+            }
+            when {
+                event.timestampNanos < session.startNanos ||
+                    event.timestampNanos > nowNanos + GuardConfig.FUTURE_TOLERANCE_NANOS ||
+                    event.startNanos < 0 || event.startNanos > event.timestampNanos ||
+                    event.wallClockMillis < 0 || !kindValid -> { invalid++; false }
+                event.timestampNanos < firstWindow -> { partial++; false }
+                event.timestampNanos < session.nextWindowStart -> { late++; false }
+                else -> true
+            }
+        }
+        val updated = session.copy(samples = session.samples + accepted.size, lateSamples = session.lateSamples + late,
+            invalidSamples = session.invalidSamples + invalid, droppedSamples = session.droppedSamples + dropped,
+            partialSamples = session.partialSamples + partial)
+        store.commitContext(updated, accepted)
+        session = updated
+    }
+
     suspend fun finalizeThrough(completedThrough: Long) {
         while (completedThrough - session.nextWindowStart >= GuardConfig.WINDOW_NANOS) {
             val start = session.nextWindowStart
@@ -116,9 +150,11 @@ class CaptureEngine(private val store: CaptureStore, private val clock: CaptureC
             val extractor = WindowFeatureExtractor(SessionId(session.id), start, WindowConfig(GuardConfig.WINDOW_NANOS))
             val rows = store.samples(session.id, start, end)
             val gestureRows = store.gestures(session.id, start, end)
-            val merged = (rows.map { Timed(it.timestampNanos, it) } + gestureRows.map { Timed(it.timestampNanos, it) })
+            val contextRows = store.contextEvents(session.id, start, end)
+            val merged = (rows.map { Timed(it.timestampNanos, it) } + gestureRows.map { Timed(it.timestampNanos, it) } +
+                contextRows.map { Timed(it.timestampNanos, it) })
                 .sortedWith(compareBy<Timed> { it.timestamp }.thenBy {
-                    when (it.row) { is RawSensorEventEntity -> it.row.id; is RawGestureEventEntity -> it.row.id; else -> 0L }
+                    when (it.row) { is RawSensorEventEntity -> it.row.id; is RawGestureEventEntity -> it.row.id; is RawContextEventEntity -> it.row.id; else -> 0L }
                 })
             merged.forEach { timed ->
                 when (val row = timed.row) {
@@ -129,6 +165,14 @@ class CaptureEngine(private val store: CaptureStore, private val clock: CaptureC
                         // so they are not rejected as INVALID_GEOMETRY.
                         GestureEvent(SessionId(row.sessionId), maxOf(row.startNanos, start), row.timestampNanos, GestureType.valueOf(row.type),
                             row.durationMs, row.distancePx, row.velocityPxMs, meanPressure = null, meanSize = null))
+                    is RawContextEventEntity -> extractor.acceptContext(
+                        when (row.kind) {
+                            ContextKind.APP_SPAN -> AppSpanEvent(SessionId(row.sessionId), row.startNanos, row.timestampNanos, row.appKey ?: "",
+                                row.wallClockMillis, row.sessionStartMillis)
+                            ContextKind.SCREEN_SPAN -> ScreenSpanEvent(SessionId(row.sessionId), row.startNanos, row.timestampNanos,
+                                row.interactive ?: false, row.wallClockMillis, row.sessionStartMillis)
+                            ContextKind.TICK -> ContextTickEvent(SessionId(row.sessionId), row.timestampNanos, row.wallClockMillis, row.sessionStartMillis)
+                        })
                 }
             }
             val result = extractor.finish(end)
